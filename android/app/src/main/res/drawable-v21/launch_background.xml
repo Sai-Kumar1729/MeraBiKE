@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
+<!-- Android 7 to 11, while Flutter starts: the gauge mark and the
+     wordmark on graphite, like the app's instrument panel. Android 12+
+     draws its own splash from values-v31/styles.xml. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="?android:colorBackground" />
-
-    <!-- You can insert your own image assets here -->
-    <!-- <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/launch_image" />
-    </item> -->
+    <item android:drawable="@color/merabike_graphite" />
+    <item
+        android:width="192dp"
+        android:height="192dp"
+        android:gravity="center"
+        android:drawable="@drawable/ic_launcher_foreground" />
+    <item
+        android:width="200dp"
+        android:height="80dp"
+        android:bottom="40dp"
+        android:gravity="bottom|center_horizontal"
+        android:drawable="@drawable/splash_wordmark" />
 </layer-list>

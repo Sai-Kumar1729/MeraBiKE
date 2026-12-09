@@ -1,21 +1,63 @@
-import 'package:flutter/services.dart';
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../data/android_bridge.dart';
-import '../data/auto_backup.dart';
+import '../data/phone_notifier.dart';
 import '../data/backup.dart';
+import '../data/cloud_account.dart';
 import '../data/repository.dart';
 import '../engine/engine.dart';
 
+/// What a saved refuel did, so the screen can respond: a quiet "saved", the
+/// start of a measurement, or a new result worth celebrating.
+sealed class RefuelOutcome {
+  const RefuelOutcome();
+}
+
+final class RefuelSaved extends RefuelOutcome {
+  const RefuelSaved();
+}
+
+final class MeasuringStarted extends RefuelOutcome {
+  const MeasuringStarted();
+}
+
+final class NewResult extends RefuelOutcome {
+  const NewResult({required this.chain, required this.previous});
+
+  final Chain chain;
+
+  /// The previous result, for "compared with last time"; null for the
+  /// rider's very first result.
+  final Chain? previous;
+
+  bool get isFirst => previous == null;
+}
+
+enum SignInOutcome { uploaded, restored, upToDate, conflict, failed }
+
+/// The phone and the account both hold different data; the rider chooses.
+class SyncConflict {
+  const SyncConflict({required this.cloud, required this.phoneRefuels});
+
+  final CloudCopy cloud;
+  final int phoneRefuels;
+}
+
 /// The app's data and the engine's view of it. Every change is written to
 /// the database first, then everything is reloaded and re-analysed, so the
-/// screens always show what is stored. If a backup folder is set, every
-/// change is also backed up there.
+/// screens always show what is stored. When the rider is signed in, every
+/// change is also copied to their account.
 class AppState extends ChangeNotifier {
   AppState(
     this._repo,
     this.catalog, {
     this.bridge = const AndroidBridge(),
+    this.cloud = const NoCloud(),
+    this.notifier = const NoNotifier(),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -25,6 +67,8 @@ class AppState extends ChangeNotifier {
   final List<BikeModel> catalog;
 
   final AndroidBridge bridge;
+  final CloudAccount cloud;
+  final PhoneNotifier notifier;
   final DateTime Function() _clock;
 
   StoredData _data = const StoredData(
@@ -38,11 +82,21 @@ class AppState extends ChangeNotifier {
   Bike? get bike => _data.bike;
   List<LogEntry> get log => _data.log;
   DateTime get today => _clock();
+  int get refuelCount => log.whereType<RefuelEntry>().length;
 
   /// Null until a bike is set up.
   LogAnalysis? get analysis => _analysis;
 
   String? _setting(String key) => _data.settings[key];
+
+  /// First run is done once the rider has set up their bike (or restored
+  /// an account or a backup that has one).
+  bool get onboardingDone => bike != null;
+
+  /// The gauge level the rider refuels at; refuels there are checkpoints.
+  AnchorLevel get checkpointLevel =>
+      AnchorLevel.parse(_setting(SettingKeys.checkpointLevel)) ??
+      const AnchorLevel.bars(1);
 
   double? get lastPricePerLitre =>
       double.tryParse(_setting(SettingKeys.lastPricePerLitre) ?? '');
@@ -51,8 +105,6 @@ class AppState extends ChangeNotifier {
   FuelGrade get lastFuelGrade =>
       FuelGrade.values.asNameMap()[_setting(SettingKeys.lastFuelGrade)] ??
       FuelGrade.regular;
-
-  bool get onboardingDone => _setting(SettingKeys.onboardingDone) == 'true';
 
   /// The most recent odometer reading in the log, as shown on the bike.
   int? get lastOdometer {
@@ -71,6 +123,11 @@ class AppState extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The newest result that counts (in range, or kept by the rider); null
+  /// before the first one.
+  Chain? get latestResult =>
+      analysis?.chains.where((c) => c.status == ChainStatus.closed).lastOrNull;
 
   // Insights.
 
@@ -103,6 +160,290 @@ class AppState extends ChangeNotifier {
           today: today,
         );
 
+  // Care.
+
+  List<CareRecord> get careRecords => _data.care;
+
+  /// Where the care intervals start: the maker's schedule for a listed bike,
+  /// typical ones for the rest.
+  Map<CareItem, CareInterval> get careStartingIntervals =>
+      careDefaults(bikeModel?.care ?? const {});
+
+  /// The rider's intervals, with the starting ones for items they haven't
+  /// changed.
+  Map<CareItem, CareInterval> get careIntervals {
+    final intervals = careStartingIntervals;
+    final stored = _setting(SettingKeys.careIntervals);
+    if (stored == null) return intervals;
+    try {
+      final json = jsonDecode(stored) as Map<String, Object?>;
+      for (final MapEntry(:key, :value) in json.entries) {
+        final item = CareItem.values.asNameMap()[key];
+        if (item == null || value is! Map<String, Object?>) continue;
+        intervals[item] = CareInterval(
+          everyKm: value['km'] as int?,
+          everyDays: value['days'] as int?,
+        );
+      }
+    } on Object {
+      // A damaged setting falls back to the defaults.
+    }
+    return intervals;
+  }
+
+  /// The bike's latest odometer reading, from refuels, services and care.
+  int? get currentOdometer => latestOdometerReading(log, careRecords);
+
+  List<CareStatus> get careStatusList => bike == null
+      ? const []
+      : careStatuses(
+          records: careRecords,
+          intervals: careIntervals,
+          odometer: currentOdometer,
+          bike: bike!,
+          today: today,
+        );
+
+  Future<void> saveCare(CareRecord record) async {
+    await _repo.saveCare(record);
+    await _changed();
+  }
+
+  Future<void> deleteCare(String id) async {
+    await _repo.deleteCare(id);
+    await _changed();
+  }
+
+  Future<void> saveCareInterval(CareItem item, CareInterval interval) async {
+    final intervals = careIntervals..[item] = interval;
+    final start = careStartingIntervals;
+    await _repo.setSetting(
+      SettingKeys.careIntervals,
+      jsonEncode({
+        for (final MapEntry(:key, :value) in intervals.entries)
+          if (value != start[key])
+            key.name: {'km': ?value.everyKm, 'days': ?value.everyDays},
+      }),
+    );
+    await _changed();
+  }
+
+  // The bike's own details.
+
+  String? get bikeNickname => _nonEmpty(_setting(SettingKeys.bikeNickname));
+  String? get bikeRegistration =>
+      _nonEmpty(_setting(SettingKeys.bikeRegistration));
+  DateTime? get bikeOwnedSince =>
+      DateTime.tryParse(_setting(SettingKeys.bikeOwnedSince) ?? '');
+
+  /// The bike's name for headings: its nickname, else its model.
+  String get bikeName => bikeNickname ?? bike?.model ?? 'My bike';
+
+  Future<void> saveBikeDetails({
+    String? nickname,
+    String? registration,
+    DateTime? ownedSince,
+  }) async {
+    await _put(SettingKeys.bikeNickname, _nonEmpty(nickname?.trim()));
+    await _put(
+      SettingKeys.bikeRegistration,
+      _nonEmpty(registration?.trim().toUpperCase()),
+    );
+    await _put(SettingKeys.bikeOwnedSince, _isoDay(ownedSince));
+    await _changed();
+  }
+
+  // Appearance.
+
+  ThemeMode get themeMode =>
+      ThemeMode.values.asNameMap()[_setting(SettingKeys.themeMode)] ??
+      ThemeMode.system;
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    await _put(
+      SettingKeys.themeMode,
+      mode == ThemeMode.system ? null : mode.name,
+    );
+    await _changed();
+  }
+
+  // The app tour.
+
+  bool get tourSeen => _setting(SettingKeys.tourSeen) != null;
+
+  /// A new rider, just past "Your bike", who hasn't seen the tour: riders
+  /// who already have refuels (an update, or data restored from their
+  /// account) aren't shown it unasked.
+  bool get shouldOfferTour => onboardingDone && !tourSeen && refuelCount == 0;
+
+  /// Finished or skipped: not offered again (Settings can replay it).
+  Future<void> markTourSeen() async {
+    if (tourSeen) return;
+    await _put(SettingKeys.tourSeen, 'yes');
+    await _changed();
+  }
+
+  // Phone notifications.
+
+  /// On unless the rider turned them off.
+  bool get phoneRemindersOn => _setting(SettingKeys.phoneReminders) != 'off';
+
+  /// Whether Android lets MeraBiKE notify; refreshed by [refreshNotifyAllowed].
+  bool notifyAllowed = false;
+
+  Future<void> refreshNotifyAllowed() async {
+    final allowed = await notifier.allowed();
+    if (allowed == notifyAllowed) return;
+    notifyAllowed = allowed;
+    notifyListeners();
+  }
+
+  /// Turning them on asks Android for permission when it's needed.
+  Future<void> setPhoneReminders(bool on) async {
+    await _put(SettingKeys.phoneReminders, on ? null : 'off');
+    if (on && !await notifier.allowed()) {
+      await _put(SettingKeys.notificationsAsked, 'yes');
+      await notifier.askPermission();
+    }
+    notifyAllowed = await notifier.allowed();
+    await _changed();
+  }
+
+  /// Whether Android's notification permission has been asked for.
+  bool get notificationsAsked =>
+      _setting(SettingKeys.notificationsAsked) != null;
+
+  /// "Allow notifications": Android's question the first time; after the
+  /// rider declined, the phone's settings page (Android stops asking).
+  Future<void> allowNotifications() async {
+    if (notificationsAsked) {
+      await notifier.openPhoneSettings();
+      return;
+    }
+    await _put(SettingKeys.notificationsAsked, 'yes');
+    notifyAllowed = await notifier.askPermission();
+    await _changed();
+  }
+
+  /// Called after the rider sets something to be reminded about: asks for
+  /// the permission once, at a moment it makes sense.
+  Future<void> askNotificationsOnce() async {
+    if (!notifier.available ||
+        !phoneRemindersOn ||
+        _setting(SettingKeys.notificationsAsked) != null) {
+      return;
+    }
+    if (await notifier.allowed()) {
+      notifyAllowed = true;
+      return;
+    }
+    await _put(SettingKeys.notificationsAsked, 'yes');
+    notifyAllowed = await notifier.askPermission();
+    await _changed();
+  }
+
+  /// What to notify about from now on; empty when they're off.
+  List<PhoneNotice> get noticePlan {
+    if (!phoneRemindersOn || analysis == null) return const [];
+    final now = today;
+    return planNotices(
+      reminders: reminders,
+      care: careStatusList,
+      hasRefuelsThisMonth: log.whereType<RefuelEntry>().any(
+        (e) => e.date.year == now.year && e.date.month == now.month,
+      ),
+      now: now,
+    );
+  }
+
+  // Progress: milestones, discoveries, the monthly report.
+
+  List<Milestone> get milestoneList => analysis == null
+      ? const []
+      : milestones(
+          log: log,
+          analysis: analysis!,
+          care: careRecords,
+          today: today,
+        );
+
+  /// Milestones celebrated already. Before the first one is celebrated on
+  /// this install, everything already earned counts as seen, so an update
+  /// never opens with a flood of old news.
+  Set<MilestoneKind>? _seen;
+
+  /// Milestones earned but not celebrated yet, oldest first.
+  List<Milestone> get newMilestones {
+    final seen = _seen;
+    if (seen == null) return const [];
+    return [
+      for (final m in milestoneList)
+        if (m.achieved && !seen.contains(m.kind)) m,
+    ];
+  }
+
+  Future<void> markMilestonesSeen() async {
+    final fresh = newMilestones;
+    if (fresh.isEmpty) return;
+    _seen = {...?_seen, for (final m in fresh) m.kind};
+    await _repo.setSetting(
+      SettingKeys.milestonesSeen,
+      [for (final kind in _seen!) kind.name].join(','),
+    );
+    await _changed();
+  }
+
+  void _loadSeen() {
+    final stored = _setting(SettingKeys.milestonesSeen);
+    if (stored != null) {
+      final names = MilestoneKind.values.asNameMap();
+      _seen = {for (final name in stored.split(',')) ?names[name]};
+    } else if (analysis != null) {
+      _seen = {
+        for (final m in milestoneList)
+          if (m.achieved) m.kind,
+      };
+    }
+  }
+
+  /// Today's small fact from the log, if there is one.
+  Discovery? get discovery => analysis == null
+      ? null
+      : discoveryOfTheDay(discoveries(log, analysis!, today), today);
+
+  MonthReport? monthReportFor(int year, int month) =>
+      analysis == null ? null : monthReport(log, analysis!, year, month);
+
+  /// Last month's report, offered on Home in the first ten days of a month
+  /// until the rider closes it.
+  MonthReport? get pendingReport {
+    if (today.day > 10) return null;
+    final last = DateTime(today.year, today.month - 1);
+    final key = '${last.year}-${last.month.toString().padLeft(2, '0')}';
+    if (_setting(SettingKeys.reportSeen) == key) return null;
+    return monthReportFor(last.year, last.month);
+  }
+
+  Future<void> dismissReport(MonthReport report) async {
+    await _repo.setSetting(
+      SettingKeys.reportSeen,
+      '${report.year}-${report.month.toString().padLeft(2, '0')}',
+    );
+    await _changed();
+  }
+
+  double get spendThisMonth => [
+    for (final r in log.whereType<RefuelEntry>())
+      if (r.date.year == today.year && r.date.month == today.month) r.amount,
+  ].fold(0.0, (a, b) => a + b);
+
+  double? get averagePrice => averagePricePaid(log, today);
+
+  RefuelEntry? get lastRefuel => log.whereType<RefuelEntry>().lastOrNull;
+
+  /// Amounts for the quick-pick chips on Log refuel.
+  List<int> get quickPickAmounts => quickAmounts(log);
+
   Future<void> saveReminders(ReminderSettings settings) async {
     await _put(SettingKeys.serviceEveryKm, settings.serviceEveryKm?.toString());
     await _put(
@@ -114,63 +455,221 @@ class AppState extends ChangeNotifier {
     await _changed();
   }
 
-  // Automatic backup.
+  // Account.
 
-  bool get autoBackupOn => _setting(SettingKeys.backupFolderUri) != null;
-  String? get backupFolderName => _setting(SettingKeys.backupFolderName);
-  DateTime? get lastBackupAt =>
-      DateTime.tryParse(_setting(SettingKeys.lastBackupAt) ?? '');
-  String? get lastBackupError => _setting(SettingKeys.lastBackupError);
+  bool get cloudAvailable => cloud.isAvailable;
+  String? get phoneNumber => cloud.phoneNumber;
+  bool get signedIn => phoneNumber != null;
 
-  /// Asks for a folder and backs up there from now on. False if cancelled.
-  Future<bool> chooseBackupFolder() async {
-    final folder = await bridge.pickFolder();
-    if (folder == null) return false;
-    await _repo.setSetting(SettingKeys.backupFolderUri, folder.uri);
-    await _repo.setSetting(SettingKeys.backupFolderName, folder.name);
-    await _repo.removeSetting(SettingKeys.lastBackupError);
-    await load();
-    await backupNow();
-    return true;
+  DateTime? _lastCloudSave;
+  String? _cloudError;
+  SyncConflict? _conflict;
+  Future<void>? _pendingUpload;
+  StreamSubscription<String?>? _accountChanges;
+
+  /// One sign-in sync per signed-in number, shared by everyone who asks.
+  String? _syncNumber;
+  Future<SignInOutcome>? _syncRun;
+
+  /// True once this phone and the account are known to hold the same data.
+  /// Until then nothing is uploaded, so an account's data is never
+  /// overwritten before the rider has seen it.
+  bool _inSync = false;
+
+  DateTime? get lastCloudSave => _lastCloudSave;
+  String? get cloudError => _cloudError;
+  SyncConflict? get syncConflict => _conflict;
+  bool get cloudInSync => _inSync;
+
+  /// Only once there is something to lose, and only until dismissed.
+  bool get showSignInNudge =>
+      cloudAvailable &&
+      !signedIn &&
+      refuelCount > 0 &&
+      _setting(SettingKeys.signInNudgeDismissed) != 'true';
+
+  /// Follows sign-in, including when Android reads the SMS by itself, and
+  /// checks a sign-in kept from the last launch against the account.
+  void watchAccount() {
+    _accountChanges ??= cloud.phoneNumberChanges.listen((number) {
+      if (number != null) unawaited(completeSignIn());
+      notifyListeners();
+    });
+    if (signedIn) unawaited(completeSignIn());
   }
 
-  Future<void> turnOffAutoBackup() async {
-    for (final key in SettingKeys.deviceOnly) {
-      await _repo.removeSetting(key);
-    }
-    await load();
+  @override
+  void dispose() {
+    _accountChanges?.cancel();
+    super.dispose();
   }
 
-  /// Writes today's backup file and prunes old ones. Failures are recorded
-  /// (and shown on Home), never thrown: the owner's change is already saved.
-  Future<void> backupNow() async {
-    final folder = _setting(SettingKeys.backupFolderUri);
-    if (folder == null) return;
-    final now = today;
+  Future<SendCodeResult> sendCode(String phoneNumber, {int? resendToken}) =>
+      cloud.sendCode(phoneNumber, resendToken: resendToken);
+
+  Future<void> confirmCode(String verificationId, String code) =>
+      cloud.confirmCode(verificationId, code);
+
+  /// Brings phone and account together after sign-in: restores the account's
+  /// data onto an empty phone, uploads a phone's data to a new account, or
+  /// asks the rider (see [syncConflict]) when both hold different data.
+  /// Runs once per signed-in number; every caller gets the same outcome.
+  Future<SignInOutcome> completeSignIn() {
+    final number = phoneNumber;
+    if (number == null) return Future.value(SignInOutcome.failed);
+    final running = _syncRun;
+    if (running != null && _syncNumber == number) return running;
+    _syncNumber = number;
+    return _syncRun = _sync();
+  }
+
+  /// After a failed sync (for example, offline at sign-in).
+  Future<SignInOutcome> retrySync() {
+    _syncRun = null;
+    return completeSignIn();
+  }
+
+  Future<SignInOutcome> _sync() async {
+    _inSync = false;
     try {
-      await bridge.writeToFolder(
-        folder,
-        autoBackupFileName(now),
-        exportJson(now),
-      );
-      final stale = autoBackupsToDelete(await bridge.listFolder(folder));
-      for (final name in stale) {
-        await bridge.deleteFromFolder(folder, name);
+      final copy = await cloud.fetch();
+      if (copy == null) {
+        _inSync = true;
+        await _upload();
+        return SignInOutcome.uploaded;
       }
-      await _repo.setSetting(SettingKeys.lastBackupAt, now.toIso8601String());
-      await _repo.removeSetting(SettingKeys.lastBackupError);
-    } on PlatformException catch (e) {
-      await _repo.setSetting(
-        SettingKeys.lastBackupError,
-        e.message ?? 'Backup failed (${e.code})',
-      );
-    } on MissingPluginException {
-      await _repo.setSetting(
-        SettingKeys.lastBackupError,
-        'Backup is not available on this device',
-      );
+      if (log.isEmpty && (bike == null || copy.refuels > 0)) {
+        await _restore(copy);
+        return SignInOutcome.restored;
+      }
+      if (log.isEmpty) {
+        // A bike set up here, and no refuels on either side: keep this one.
+        _inSync = true;
+        await _upload();
+        return SignInOutcome.uploaded;
+      }
+      if (_sameData(copy.backupJson)) {
+        _inSync = true;
+        _cloudError = null;
+        notifyListeners();
+        return SignInOutcome.upToDate;
+      }
+      _conflict = SyncConflict(cloud: copy, phoneRefuels: refuelCount);
+      notifyListeners();
+      return SignInOutcome.conflict;
+    } on AccountException catch (e) {
+      _cloudError = e.message;
+    } on FormatException {
+      _cloudError =
+          "Your account's data could not be read. Update the app and try "
+          'again.';
     }
+    notifyListeners();
+    return SignInOutcome.failed;
+  }
+
+  /// The rider's answer to [syncConflict].
+  Future<void> resolveConflict({required bool useAccount}) async {
+    final conflict = _conflict;
+    if (conflict == null) return;
+    _conflict = null;
+    if (useAccount) {
+      await _restore(conflict.cloud);
+    } else {
+      _inSync = true;
+      await _upload();
+    }
+  }
+
+  Future<void> signOut() async {
+    await cloud.signOut();
+    _inSync = false;
+    _syncRun = null;
+    _syncNumber = null;
+    _conflict = null;
+    _lastCloudSave = null;
+    _cloudError = null;
+    notifyListeners();
+  }
+
+  Future<void> dismissSignInNudge() async {
+    await _repo.setSetting(SettingKeys.signInNudgeDismissed, 'true');
     await load();
+  }
+
+  /// Completes when the latest cloud save has finished (tests wait on this).
+  Future<void> cloudSaved() => _pendingUpload ?? Future.value();
+
+  Future<void> _restore(CloudCopy copy) async {
+    await _repo.replaceAll(decodeBackup(copy.backupJson));
+    _seen = null; // restored milestones are not news
+    _inSync = true;
+    _cloudError = null;
+    _lastCloudSave = copy.savedAt;
+    await load();
+  }
+
+  Future<void> _upload() {
+    if (!signedIn || !_inSync) return Future.value();
+    return _pendingUpload = cloud
+        .store(_cloudJson(), refuels: refuelCount)
+        .then((_) {
+          _lastCloudSave = today;
+          _cloudError = null;
+        })
+        .catchError((Object e) {
+          _cloudError = e is AccountException ? e.message : '$e';
+        })
+        .whenComplete(notifyListeners);
+  }
+
+  Backup get _backup => Backup(
+    bike: bike,
+    log: log,
+    decisions: _data.decisions,
+    settings: _data.settings,
+    care: careRecords,
+  );
+
+  String _cloudJson() =>
+      encodeBackup(_backup, exportedAt: today, compact: true);
+
+  /// Settings that only remember what the screens showed: a difference in
+  /// these alone is not "different data".
+  static const _screenStateKeys = {
+    SettingKeys.milestonesSeen,
+    SettingKeys.reportSeen,
+    SettingKeys.signInNudgeDismissed,
+    SettingKeys.themeMode,
+    SettingKeys.phoneReminders,
+    SettingKeys.notificationsAsked,
+    SettingKeys.tourSeen,
+  };
+
+  /// Same data, ignoring when each copy was made, the order of keys, the
+  /// file version that wrote it, and screen-state settings. The other copy
+  /// is read and written again in today's format, so a copy saved by an
+  /// older version compares equal when nothing really changed.
+  bool _sameData(String otherJson) {
+    String content(Backup backup) {
+      final normal = Backup(
+        bike: backup.bike,
+        log: backup.log,
+        decisions: backup.decisions,
+        settings: {
+          for (final MapEntry(:key, :value) in backup.settings.entries)
+            if (!_screenStateKeys.contains(key)) key: value,
+        },
+        care: backup.care,
+      );
+      final map = Map<String, Object?>.of(
+        jsonDecode(encodeBackup(normal, exportedAt: DateTime(2000)))
+            as Map<String, Object?>,
+      )..remove('exportedAt');
+      return jsonEncode(_sortedKeys(map));
+    }
+
+    return content(decodeBackup(otherJson)) == content(_backup);
   }
 
   // Loading and changing the log.
@@ -181,13 +680,35 @@ class AppState extends ChangeNotifier {
     _analysis = bike == null
         ? null
         : analyzeLog(_data.log, bike, decisions: _data.decisions);
+    if (_seen == null || _setting(SettingKeys.milestonesSeen) != null) {
+      _loadSeen();
+    }
     notifyListeners();
   }
 
-  Future<void> addRefuel(RefuelEntry entry) async {
-    await _repo.insertEntry(entry);
+  /// The rider's bike, and the gauge level they refuel at. Saving the first
+  /// bike finishes the first run.
+  Future<void> saveBike(Bike bike, {AnchorLevel? checkpoint}) async {
+    await _repo.saveBike(bike);
+    if (checkpoint != null) {
+      await _repo.setSetting(SettingKeys.checkpointLevel, checkpoint.key);
+    }
+    await _changed();
+  }
+
+  Future<RefuelOutcome> addRefuel(RefuelEntry entry) async {
+    final previous = latestResult;
+    final id = '${await _repo.insertEntry(entry)}';
     await _rememberFill(entry);
     await _changed();
+    final result = analysis?.chains
+        .where((c) => c.end?.id == id && c.kmpl != null)
+        .firstOrNull;
+    if (result != null) {
+      return NewResult(chain: result, previous: previous);
+    }
+    if (analysis?.openChain?.start.id == id) return const MeasuringStarted();
+    return const RefuelSaved();
   }
 
   /// Puts a forgotten refuel inside [chain], in date order.
@@ -231,50 +752,22 @@ class AppState extends ChangeNotifier {
     await _changed();
   }
 
-  Future<void> saveBike(Bike bike) async {
-    await _repo.saveBike(bike);
-    await _changed();
-  }
+  /// A file copy, for riders who want one (Settings → Advanced).
+  String exportJson(DateTime now) => encodeBackup(_backup, exportedAt: now);
 
-  Future<void> finishOnboarding() async {
-    await _repo.setSetting(SettingKeys.onboardingDone, 'true');
-    await load();
-  }
-
-  /// Everything except this phone's backup-folder permission, which would
-  /// be meaningless on another device.
-  String exportJson(DateTime now) => encodeBackup(
-    Backup(
-      bike: bike,
-      log: log,
-      decisions: _data.decisions,
-      settings: _portableSettings(_data.settings),
-    ),
-    exportedAt: now,
-  );
-
-  /// Replaces all data with the backup, keeping this phone's backup folder.
-  /// Throws [FormatException] (and changes nothing) if the file is not a
-  /// valid backup.
+  /// Replaces all data with a backup file. Throws [FormatException] (and
+  /// changes nothing) if the file is not a valid backup.
   Future<void> importJson(String text) async {
-    final backup = decodeBackup(text);
-    final thisPhone = {
-      for (final key in SettingKeys.deviceOnly) key: ?_setting(key),
-    };
-    await _repo.replaceAll(
-      Backup(
-        bike: backup.bike,
-        log: backup.log,
-        decisions: backup.decisions,
-        settings: {..._portableSettings(backup.settings), ...thisPhone},
-      ),
-    );
+    await _repo.replaceAll(decodeBackup(text));
+    _seen = null; // imported milestones are not news
     await _changed();
   }
 
+  /// Saved locally first; the cloud copy follows without holding up the
+  /// screen (Firestore sends it when the phone is online).
   Future<void> _changed() async {
     await load();
-    await backupNow();
+    unawaited(_upload());
   }
 
   Future<void> _rememberFill(RefuelEntry entry) async {
@@ -292,10 +785,16 @@ class AppState extends ChangeNotifier {
       value == null ? _repo.removeSetting(key) : _repo.setSetting(key, value);
 }
 
-Map<String, String> _portableSettings(Map<String, String> settings) => {
-  for (final MapEntry(:key, :value) in settings.entries)
-    if (!SettingKeys.deviceOnly.contains(key)) key: value,
+/// [json] with every map's keys in sorted order; lists keep their order.
+Object? _sortedKeys(Object? json) => switch (json) {
+  final Map<String, Object?> map => {
+    for (final key in map.keys.toList()..sort()) key: _sortedKeys(map[key]),
+  },
+  final List<Object?> list => [for (final item in list) _sortedKeys(item)],
+  _ => json,
 };
+
+String? _nonEmpty(String? s) => s == null || s.isEmpty ? null : s;
 
 String? _isoDay(DateTime? d) => d == null
     ? null

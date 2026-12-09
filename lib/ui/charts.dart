@@ -4,10 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import 'format.dart';
+import 'theme/tokens.dart';
 
 /// Chart colours from the validated reference palette (dataviz skill),
-/// checked against this app's card surfaces (#eff5f2 light, #171d1b dark).
-/// Text never uses these: labels use the theme's text colours.
+/// checked against this app's card surfaces (#ffffff light, #16191b dark).
+/// Text never uses these: labels use the theme's text colours. The brand
+/// lime is not a data colour: it failed colour-blind separation against the
+/// status coral, so data stays blue.
 class ChartColors {
   const ChartColors._({
     required this.series,
@@ -40,19 +43,19 @@ class ChartColors {
 
   static const _light = ChartColors._(
     series: Color(0xFF2A78D6),
-    flagged: Color(0xFFEC835A),
+    flagged: Color(0xFFF18A59),
     muted: Color(0xFF898781),
-    grid: Color(0xFFE1E0D9),
-    axis: Color(0xFFC3C2B7),
+    grid: Color(0xFFECEBE5),
+    axis: Color(0xFFC9C8BF),
     track: Color(0xFFCDE2FB),
   );
 
   static const _dark = ChartColors._(
     series: Color(0xFF3987E5),
-    flagged: Color(0xFFEC835A),
+    flagged: Color(0xFFF18A59),
     muted: Color(0xFF898781),
-    grid: Color(0xFF2C2C2A),
-    axis: Color(0xFF383835),
+    grid: Color(0xFF23282B),
+    axis: Color(0xFF3A4045),
     track: Color(0xFF104281),
   );
 }
@@ -161,9 +164,9 @@ class _TrendChartState extends State<TrendChart> {
         ),
         const SizedBox(height: 8),
         Text(
-          '${date(context, chain.end!.date)} · ${kmpl(chain.kmpl!)} km/L '
-          '(${bandText(chain.band!)}) · ${litres(chain.litres)} · '
-          '${statusLabel(chain)}',
+          '${date(context, chain.end!.date)} · ${chainMileage(chain)}'
+          '${isSingleFigure(chain.confidence) ? ' (range ${bandText(chain.band!)})' : ''}'
+          ' · ${litres(chain.litres)} · ${statusLabel(chain)}',
           style: theme.textTheme.bodyMedium,
         ),
         if (marks.length > 1) ...[
@@ -201,8 +204,8 @@ class _Key extends StatelessWidget {
         const SizedBox(width: 6),
         Text(switch (mark) {
           _Mark.counts => 'Counts toward your mileage',
-          _Mark.flagged => 'Flagged',
-          _Mark.discarded => 'Discarded',
+          _Mark.flagged => 'Unusual',
+          _Mark.discarded => 'Ignored',
         }, style: Theme.of(context).textTheme.bodySmall),
       ],
     );
@@ -338,7 +341,7 @@ class _TrendPainter extends CustomPainter {
       );
       _label(
         canvas,
-        'Now ${kmpl(current.kmpl)}',
+        'Now ${mileageFigure(current.kmpl, current.band, current.confidence)}',
         Offset(plot.right, top - 2),
         1,
         1,
@@ -355,23 +358,29 @@ class _TrendPainter extends CustomPainter {
       _label(canvas, 'Service', Offset(x + 3, plot.top), 0, 0);
     }
 
-    // Results: the range as a 2px bar, the estimate as a dot.
+    // Results: the range as a soft rounded bar, the estimate as a dot.
+    final half = math.min(5.0, layout.slot * 0.25);
     for (var i = 0; i < layout.points.length; i++) {
       final chain = layout.points[i];
       final mark = _markOf(chain);
       final x = layout.xOf(i);
       final band = chain.band!;
-      canvas.drawLine(
-        Offset(x, layout.yOf(band.high ?? scale.high)),
-        Offset(x, layout.yOf(band.low)),
-        Paint()
-          ..color = switch (mark) {
-            _Mark.counts => colors.series,
-            _Mark.flagged => colors.flagged,
-            _Mark.discarded => colors.muted,
-          }
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round,
+      final color = switch (mark) {
+        _Mark.counts => colors.series,
+        _Mark.flagged => colors.flagged,
+        _Mark.discarded => colors.muted,
+      };
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(
+            x - half,
+            layout.yOf(band.high ?? scale.high),
+            x + half,
+            layout.yOf(band.low),
+          ),
+          Radius.circular(half),
+        ),
+        Paint()..color = color.withValues(alpha: 0.4),
       );
       final at = Offset(x, layout.yOf(chain.kmpl!));
       if (i == selected) {
@@ -435,6 +444,191 @@ class _TrendPainter extends CustomPainter {
       old.colors != colors ||
       old.surface != surface ||
       old.text != text;
+}
+
+/// Fuel spend per calendar month, oldest to newest, as columns from a zero
+/// baseline. The selected month (the latest, until another is tapped) is
+/// labelled with its figure; every figure is also in the list below the
+/// chart.
+class MonthColumns extends StatefulWidget {
+  const MonthColumns({super.key, required this.months});
+
+  /// (label, rupees), oldest first. Empty months have 0.
+  final List<(String, double)> months;
+
+  @override
+  State<MonthColumns> createState() => _MonthColumnsState();
+}
+
+class _MonthColumnsState extends State<MonthColumns> {
+  int? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final months = widget.months;
+    final selected = (_selected ?? months.length - 1).clamp(
+      0,
+      months.length - 1,
+    );
+    final theme = Theme.of(context);
+    final colors = ChartColors.of(context);
+    final most = months.fold(0.0, (m, e) => math.max(m, e.$2));
+    final scale = niceScale(0, most <= 0 ? 100 : most);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const left = 44.0;
+        final slot = (width - left) / months.length;
+        return Semantics(
+          label:
+              'Fuel spend by month, ${months.length} months. '
+              'Tap a month to read it.',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => setState(
+              () => _selected = ((d.localPosition.dx - left) / slot)
+                  .floor()
+                  .clamp(0, months.length - 1),
+            ),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: Motion.enabled(context) ? 0 : 1, end: 1),
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.easeOutCubic,
+              builder: (context, t, _) => CustomPaint(
+                size: Size(width, 200),
+                painter: _ColumnsPainter(
+                  months: months,
+                  selected: selected,
+                  scale: (low: 0, high: scale.high, step: scale.step),
+                  grow: t,
+                  colors: colors,
+                  text: theme.textTheme.labelSmall!.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  strong: theme.textTheme.labelMedium!.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  left: left,
+                  textDirection: Directionality.of(context),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ColumnsPainter extends CustomPainter {
+  _ColumnsPainter({
+    required this.months,
+    required this.selected,
+    required this.scale,
+    required this.grow,
+    required this.colors,
+    required this.text,
+    required this.strong,
+    required this.left,
+    required this.textDirection,
+  });
+
+  final List<(String, double)> months;
+  final int selected;
+  final ({double low, double high, double step}) scale;
+  final double grow;
+  final ChartColors colors;
+  final TextStyle text;
+  final TextStyle strong;
+  final double left;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final plot = Rect.fromLTRB(left, 22, size.width, size.height - 22);
+    double yOf(double v) => plot.bottom - v / scale.high * plot.height;
+    final grid = Paint()
+      ..color = colors.grid
+      ..strokeWidth = 1;
+    for (var v = scale.step; v <= scale.high + 1e-9; v += scale.step) {
+      final y = yOf(v);
+      canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
+      _label(canvas, '₹${groupedInt(v.round())}', Offset(left - 6, y), 1, 0.5, text);
+    }
+    final slot = plot.width / months.length;
+    final barWidth = math.min(24.0, slot * 0.55);
+    for (final (i, (label, rupees)) in months.indexed) {
+      final cx = plot.left + slot * (i + 0.5);
+      final top = yOf(rupees * grow);
+      if (rupees > 0) {
+        final rect = Rect.fromLTRB(
+          cx - barWidth / 2,
+          math.min(top, plot.bottom - 4),
+          cx + barWidth / 2,
+          plot.bottom,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            rect,
+            topLeft: const Radius.circular(4),
+            topRight: const Radius.circular(4),
+          ),
+          Paint()
+            ..color = i == selected
+                ? colors.series
+                : colors.series.withValues(alpha: 0.45),
+        );
+      }
+      _label(
+        canvas,
+        label,
+        Offset(cx, plot.bottom + 6),
+        0.5,
+        0,
+        i == selected ? strong : text,
+      );
+      if (i == selected) {
+        _label(
+          canvas,
+          '₹${groupedInt(rupees.round())}',
+          Offset(cx, top - 4),
+          0.5,
+          1,
+          strong,
+        );
+      }
+    }
+    canvas.drawLine(
+      Offset(plot.left, plot.bottom),
+      Offset(plot.right, plot.bottom),
+      Paint()
+        ..color = colors.axis
+        ..strokeWidth = 1,
+    );
+  }
+
+  void _label(
+    Canvas canvas,
+    String value,
+    Offset at,
+    double ax,
+    double ay,
+    TextStyle style,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: value, style: style),
+      textDirection: textDirection,
+    )..layout();
+    painter.paint(canvas, at - Offset(painter.width * ax, painter.height * ay));
+  }
+
+  @override
+  bool shouldRepaint(_ColumnsPainter old) =>
+      old.selected != selected ||
+      old.grow != grow ||
+      old.colors != colors ||
+      old.months != months;
 }
 
 /// One row of a meter list: name, an aligned bar, and the figure.
@@ -519,8 +713,9 @@ class RangeRows extends StatelessWidget {
       children: [
         for (final (label, estimate) in rows) ...[
           Text(
-            '$label: ${kmpl(estimate.kmpl)} km/L (${bandText(estimate.band)}) · '
-            '${confidenceLabel(estimate.confidence)} · '
+            '$label: ${estimateMileage(estimate)}'
+            '${isSingleFigure(estimate.confidence) ? ' (range ${bandText(estimate.band)})' : ''}'
+            ' · accuracy: ${accuracyLabel(estimate.confidence).toLowerCase()} · '
             '${litres(estimate.litres)}',
             style: theme.textTheme.bodyMedium,
           ),

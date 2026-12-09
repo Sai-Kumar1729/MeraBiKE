@@ -1,45 +1,68 @@
-import 'dart:io';
-
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mera_bike/app/app_state.dart';
+import 'package:mera_bike/data/cloud_account.dart';
 import 'package:mera_bike/data/database.dart';
 import 'package:mera_bike/data/repository.dart';
-import 'package:mera_bike/data/seed.dart';
-import 'package:mera_bike/engine/engine.dart';
 import 'package:mera_bike/ui/app.dart';
 
 import '../support/fake_bridge.dart';
+import '../support/fake_notifier.dart';
+import '../support/fixtures.dart';
 
-/// The real app over an in-memory database and a fake Android bridge.
+/// The real app over an in-memory database, a fake Android bridge and
+/// (optionally) a fake phone account.
 class AppHarness {
   late AppDatabase db;
   late AppState state;
   final bridge = FakeBridge();
+  final notifier = FakeNotifier();
 
-  /// The app as on first launch: Glamour + the owner's five entries.
-  Future<void> launch(WidgetTester tester, {DateTime? today}) async {
+  /// A new install: no bike, no refuels.
+  Future<void> launchFresh(
+    WidgetTester tester, {
+    CloudAccount cloud = const NoCloud(),
+    DateTime? today,
+  }) => _launch(tester, ownerData: false, cloud: cloud, today: today);
+
+  /// A rider with a Hero Glamour (1-bar checkpoints) and the owner's five
+  /// refuels: one finished measurement (32.1 km/L, unusual for the
+  /// placeholder Glamour range) and one in progress.
+  Future<void> launchWithOwnerData(
+    WidgetTester tester, {
+    CloudAccount cloud = const NoCloud(),
+    DateTime? today,
+  }) => _launch(tester, ownerData: true, cloud: cloud, today: today);
+
+  Future<void> _launch(
+    WidgetTester tester, {
+    required bool ownerData,
+    required CloudAccount cloud,
+    DateTime? today,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await tester.runAsync(() async {
       db = AppDatabase(NativeDatabase.memory());
       final repo = MileageRepository(db);
-      final catalog = parseBikeCatalog(
-        File('assets/bikes.json').readAsStringSync(),
-      );
-      await seedOnFirstLaunch(repo, catalog);
+      final catalog = loadCatalog();
+      if (ownerData) await loadOwnerData(repo, catalog);
       state = AppState(
         repo,
         catalog,
         bridge: bridge,
+        cloud: cloud,
+        notifier: notifier,
         clock: today == null ? null : () => today,
       );
       await state.load();
+      state.watchAccount();
     });
     addTearDown(() => tester.runAsync(db.close));
     await tester.pumpWidget(MeraBikeApp(state: state));
+    await settle(tester);
   }
 
   /// Taps, lets the database write finish, then settles the UI.
@@ -49,21 +72,116 @@ class AppHarness {
     await settle(tester);
   }
 
+  /// Types into the field labelled [label].
+  Future<void> enter(WidgetTester tester, String label, String text) async {
+    final field = find.widgetWithText(TextField, label);
+    await tester.ensureVisible(field);
+    await tester.enterText(field, text);
+    await settle(tester);
+  }
+
   /// Lets pending database work finish, then settles the UI.
   Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+    }
   }
 
-  Future<void> passOnboarding(WidgetTester tester) async {
-    expect(find.text('The anchor'), findsOneWidget);
-    expect(find.textContaining('second-last bar disappears'), findsOneWidget);
-    await tap(tester, find.text('Start'));
+  /// First run, skipping sign-in: a Hero Glamour, checkpoint at 1 bar.
+  Future<void> setUpGlamour(WidgetTester tester) async {
+    await tap(tester, find.text('Get started'));
+    if (state.cloudAvailable) await tap(tester, find.text('Skip for now'));
+    await pickBike(tester, 'Hero Glamour');
+    await tap(tester, find.text('Start measuring'));
+    // A new rider gets the tour once.
+    await tap(tester, find.text('Skip'));
   }
 
-  /// Accepts the owner's flagged first chain ("Bike may need attention").
-  Future<void> acceptFlaggedChain(WidgetTester tester) async {
+  Future<void> pickBike(WidgetTester tester, String model) async {
+    await tap(tester, find.byType(DropdownButtonFormField<String>));
+    await tap(tester, find.text(model).last);
+  }
+
+  /// Settings, from the gear on the tab in view (Home or Garage).
+  Future<void> openSettings(WidgetTester tester) =>
+      tap(tester, find.byTooltip('Settings'));
+
+  /// Logs a refuel from the Log refuel button. [gauge] is what the rider
+  /// reads, such as '1 bar' (see [gaugeReading]); [odometer] replaces the
+  /// reading when given.
+  Future<void> logRefuel(
+    WidgetTester tester, {
+    required String amount,
+    String? gauge,
+    int? odometer,
+    double? price,
+  }) async {
+    await tap(tester, find.text('Log refuel').last);
+    await enter(tester, 'Amount paid', amount);
+    if (gauge != null) await tap(tester, gaugeReading(gauge));
+    if (odometer != null) {
+      if (find.text('Odometer').evaluate().isEmpty) {
+        await tap(tester, find.text('Add odometer reading'));
+      }
+      await enter(tester, 'Odometer', '$odometer');
+    }
+    if (price != null) await enter(tester, 'Petrol price', '$price');
+    await tap(tester, find.text('Save refuel'));
+  }
+
+  /// "My bike may need attention" on the owner's unusual first measurement.
+  Future<void> acceptUnusual(WidgetTester tester) async {
     await tap(tester, find.text('History'));
-    await tap(tester, find.text('Bike may need attention'));
+    await tap(tester, find.text('My bike may need attention'));
+  }
+}
+
+/// The accuracy scale, by what it tells a screen reader: "Accuracy: Good,
+/// 4.7 litres measured" matches [start] "Accuracy: Good, 4.7".
+Finder accuracyScale(String start) => find.byWidgetPredicate(
+  (w) => w is Semantics && (w.properties.label ?? '').startsWith(start),
+);
+
+/// The gauge picker's control for a reading: '1 bar', '3 bars',
+/// 'Filled to full' or "Didn't look".
+Finder gaugeReading(String reading) => find.byKey(
+  ValueKey(switch (reading) {
+    'Filled to full' => 'gauge-full',
+    "Didn't look" => 'gauge-skip',
+    _ => 'gauge-${reading.split(' ').first}',
+  }),
+);
+
+/// Engine words that riders should never have to learn. The bike's own
+/// "drive chain" (Bike care) is a rider's word, not the engine's.
+final _jargon = RegExp(
+  r'\b(anchors?|(?<!drive )chains?|bands?|confidence|flagged|discarded|'
+  r'broken|plausibility|uncertainty)\b',
+  caseSensitive: false,
+);
+
+/// Fails if any text on screen uses engine jargon.
+void expectPlainWords(WidgetTester tester, {required String screen}) {
+  final texts = [
+    for (final widget in tester.widgetList<Text>(find.byType(Text)))
+      widget.data ?? widget.textSpan?.toPlainText() ?? '',
+    for (final widget in tester.widgetList<RichText>(find.byType(RichText)))
+      widget.text.toPlainText(),
+  ];
+  final offending = texts.where(_jargon.hasMatch).toSet();
+  expect(offending, isEmpty, reason: 'jargon on $screen');
+}
+
+/// Fails if any input field on screen has no label.
+void expectAllLabelled(WidgetTester tester, {required String screen}) {
+  final fields = tester.widgetList<InputDecorator>(find.byType(InputDecorator));
+  expect(fields, isNotEmpty, reason: screen);
+  for (final field in fields) {
+    expect(
+      field.decoration.labelText,
+      isNotNull,
+      reason: 'unlabelled field on $screen',
+    );
   }
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MeraBiKE's palette (lib/ui/theme/tokens.dart), for the launch screen and
+     the home-screen widget. -->
+<resources>
+    <color name="merabike_graphite">#FF101315</color>
+    <color name="merabike_panel">#FF1A1F21</color>
+    <color name="merabike_track">#FF2C3236</color>
+    <color name="merabike_lime">#FFC8F03C</color>
+    <color name="merabike_on_lime">#FF11140A</color>
+    <color name="merabike_text">#FFF2F3EF</color>
+    <color name="merabike_muted">#FFA3AAA4</color>
+</resources>

@@ -1,16 +1,8 @@
 import 'package:flutter/services.dart';
 
-/// A folder the owner picked once; the app keeps permission to write to it.
-class PickedFolder {
-  const PickedFolder({required this.uri, required this.name});
-
-  final String uri;
-  final String name;
-}
-
 /// Everything the app asks of Android, implemented in MainActivity.kt with no
-/// packages: the system Save as / Open dialogs, a backup folder with lasting
-/// permission, the share sheet, and the home-screen shortcut.
+/// packages: the system Save as / Open dialogs, the share sheet (or WhatsApp),
+/// the home-screen shortcut, and the home-screen widget.
 class AndroidBridge {
   const AndroidBridge();
 
@@ -30,35 +22,29 @@ class AndroidBridge {
   /// Asks for a file and returns its text, or null if the user cancelled.
   Future<String?> open() => _channel.invokeMethod<String>('open');
 
-  /// Asks for a folder and keeps permission to write there, even after a
-  /// restart. Null if the user cancelled.
-  Future<PickedFolder?> pickFolder() async {
-    final picked = await _channel.invokeMapMethod<String, String>('pickFolder');
-    if (picked == null) return null;
-    return PickedFolder(uri: picked['uri']!, name: picked['name']!);
-  }
+  /// WhatsApp's Android package.
+  static const whatsApp = 'com.whatsapp';
 
-  /// File names directly inside the folder.
-  Future<List<String>> listFolder(String folderUri) async =>
-      await _channel.invokeListMethod<String>('listFolder', {
-        'uri': folderUri,
-      }) ??
-      const [];
-
-  /// Creates or replaces [name] in the folder.
-  Future<void> writeToFolder(String folderUri, String name, String text) =>
-      _channel.invokeMethod('writeToFolder', {
-        'uri': folderUri,
-        'name': name,
+  /// Shares a PNG and a caption: straight to [target] (an app package such
+  /// as [whatsApp]) when it is installed, otherwise through the share sheet.
+  Future<void> shareImage(Uint8List png, String text, {String? target}) =>
+      _channel.invokeMethod('shareImage', {
+        'png': png,
         'text': text,
+        'package': target,
       });
 
-  Future<void> deleteFromFolder(String folderUri, String name) => _channel
-      .invokeMethod('deleteFromFolder', {'uri': folderUri, 'name': name});
-
-  /// Opens the share sheet with a PNG and a caption.
-  Future<void> shareImage(Uint8List png, String text) =>
-      _channel.invokeMethod('shareImage', {'png': png, 'text': text});
+  /// What the home-screen widget shows: a headline (tinted [color], an ARGB
+  /// value, when given) and one line under it.
+  Future<void> updateWidget({
+    required String value,
+    required String detail,
+    int? color,
+  }) => _channel.invokeMethod('updateWidget', {
+    'value': value,
+    'detail': detail,
+    'color': color,
+  });
 
   /// The shortcut the app was opened from ([logRefuelAction]), once; null
   /// for a normal launch.

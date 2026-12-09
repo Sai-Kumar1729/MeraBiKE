@@ -4,14 +4,26 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase (phone sign-in + cloud copy) is configured by the owner's
+// google-services.json. Without it the app builds and runs with everything
+// on the phone, and sign-in is hidden.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.merabike.mera_bike"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 compiles against Android 17 (API 37),
+    // and an app must compile against at least what its plugins do. This
+    // changes no behaviour on the phone (targetSdk stays Flutter's).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications uses java.time on older Androids.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -36,6 +48,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // Release builds run Android lint over every plugin. On JDK 17 its run
+    // over firebase_core crashes (lint calls List.removeLast(), a Java 21
+    // method). The app's code is checked by `flutter analyze` and the tests.
+    lint {
+        checkReleaseBuilds = false
+    }
 }
 
 kotlin {
@@ -46,4 +65,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

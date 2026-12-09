@@ -168,4 +168,137 @@ TrendSeries trendSeries(LogAnalysis analysis) {
   return TrendSeries(points: points, servicesBefore: servicesBefore);
 }
 
+/// Litres-weighted average price paid (Σ₹ ÷ ΣL) over the [days] days up to
+/// and including [today]; null if nothing was bought then.
+double? averagePricePaid(List<LogEntry> log, DateTime today, {int days = 90}) {
+  final end = _day(today);
+  final start = end.subtract(Duration(days: days - 1));
+  var rupees = 0.0;
+  var litres = 0.0;
+  for (final refuel in log.whereType<RefuelEntry>()) {
+    final day = _day(refuel.date);
+    if (day.isBefore(start) || day.isAfter(end)) continue;
+    rupees += refuel.amount;
+    litres += refuel.litres;
+  }
+  return litres > 0 ? rupees / litres : null;
+}
+
+/// A what-if built from the rider's own log, never a promise: their best
+/// measurement since the last service, and the least [spend] would have
+/// dropped had all the riding gone like that.
+class BestWhatIf {
+  const BestWhatIf({required this.best, required this.atLeast});
+
+  /// The best result that counts since the last service.
+  final Chain best;
+
+  /// The smallest saving the two ranges allow: the same km at the best's
+  /// low end instead of the current high end.
+  final double atLeast;
+}
+
+/// Null unless the best result since the last service is clearly better
+/// than the current estimate (its range lies wholly above the current
+/// range, as with the fuel comparison) and something was spent. The same
+/// km need current ÷ best of the fuel, so the least saving is
+/// spend × (1 − current high ÷ best low).
+BestWhatIf? bestResultWhatIf({
+  required LogAnalysis analysis,
+  required OverallEstimate current,
+  required double spend,
+}) {
+  if (spend <= 0) return null;
+  final results = [
+    for (final chain in analysis.periods.last.chains)
+      if (chain.countsTowardEstimate) chain,
+  ];
+  if (results.length < 2) return null;
+  final best = results.reduce((a, b) => b.kmpl! > a.kmpl! ? b : a);
+  final currentHigh = current.band.high;
+  final bestLow = best.band!.low;
+  if (currentHigh == null || bestLow <= currentHigh) return null;
+  return BestWhatIf(best: best, atLeast: spend * (1 - currentHigh / bestLow));
+}
+
+/// One calendar month, from the log.
+class MonthReport {
+  const MonthReport({
+    required this.year,
+    required this.month,
+    required this.rupees,
+    required this.litres,
+    required this.fills,
+    required this.kmBetweenReadings,
+    required this.results,
+    required this.previous,
+  });
+
+  final int year;
+  final int month;
+  final double rupees;
+  final double litres;
+  final int fills;
+
+  /// From the first to the last odometer reading in the month (rollovers
+  /// corrected): a floor on the km ridden. Null with fewer than two
+  /// readings.
+  final int? kmBetweenReadings;
+
+  /// Measurements that finished in the month and count, oldest first.
+  final List<Chain> results;
+
+  /// The month before, if anything was bought then.
+  final MonthSpend? previous;
+
+  /// Σ₹ ÷ ΣL.
+  double get averagePrice => rupees / litres;
+
+  Chain? get bestResult => results.isEmpty
+      ? null
+      : results.reduce((a, b) => b.kmpl! > a.kmpl! ? b : a);
+}
+
+/// The report for [year]/[month]; null if no fuel was bought that month.
+MonthReport? monthReport(
+  List<LogEntry> log,
+  LogAnalysis analysis,
+  int year,
+  int month,
+) {
+  bool inMonth(DateTime d) => d.year == year && d.month == month;
+  final spends = monthlySpend(log);
+  final spend = spends
+      .where((s) => s.year == year && s.month == month)
+      .firstOrNull;
+  if (spend == null) return null;
+  final before = DateTime(year, month - 1);
+  int? first;
+  int? last;
+  for (final entry in log) {
+    if (!inMonth(entry.date)) continue;
+    final odo = analysis.correctedOdometer(entry);
+    if (odo == null) continue;
+    first ??= odo;
+    last = odo;
+  }
+  return MonthReport(
+    year: year,
+    month: month,
+    rupees: spend.rupees,
+    litres: spend.litres,
+    fills: spend.fills,
+    kmBetweenReadings: first != null && last != null && last > first
+        ? last - first
+        : null,
+    results: [
+      for (final chain in analysis.chains)
+        if (chain.countsTowardEstimate && inMonth(chain.end!.date)) chain,
+    ],
+    previous: spends
+        .where((s) => s.year == before.year && s.month == before.month)
+        .firstOrNull,
+  );
+}
+
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);

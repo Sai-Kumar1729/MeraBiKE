@@ -1,5 +1,5 @@
 /// Service, insurance and PUC reminders, worked out from the log. Shown in
-/// the app; no notifications.
+/// the app; notices.dart picks which also become phone notifications.
 library;
 
 import 'analysis.dart';

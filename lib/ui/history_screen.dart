@@ -2,21 +2,24 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'components.dart';
 import 'format.dart';
 import 'missed_refuel_screen.dart';
 import 'refuel_form_screen.dart';
 import 'service_form_screen.dart';
+import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
 
-/// One block in the history: a chain, a run of unchained refuels, or a
-/// service.
+/// One block in the history: a measurement, refuels before the first
+/// checkpoint, or a service.
 sealed class _Block {}
 
-class _ChainBlock extends _Block {
-  _ChainBlock(this.chain);
+class _MeasurementBlock extends _Block {
+  _MeasurementBlock(this.chain);
   final Chain chain;
 }
 
-class _UnchainedBlock extends _Block {
+class _LooseBlock extends _Block {
   final List<RefuelEntry> refuels = [];
 }
 
@@ -25,13 +28,13 @@ class _ServiceBlock extends _Block {
   final ServiceEvent service;
 }
 
-/// Groups the log in order. Each entry appears once: a closing anchor is
-/// shown as the start of the chain it opens.
+/// Groups the log in order. Each refuel appears once: a checkpoint that
+/// completes one measurement is shown as the start of the next.
 List<_Block> _blocks(List<LogEntry> log, LogAnalysis analysis) {
-  final chainOf = <String, Chain>{};
+  final measurementOf = <String, Chain>{};
   for (final chain in analysis.chains) {
     for (final refuel in chain.refuels) {
-      if (refuel != chain.end) chainOf[refuel.id] = chain;
+      if (refuel != chain.end) measurementOf[refuel.id] = chain;
     }
   }
   final blocks = <_Block>[];
@@ -40,14 +43,14 @@ List<_Block> _blocks(List<LogEntry> log, LogAnalysis analysis) {
       case final ServiceEvent service:
         blocks.add(_ServiceBlock(service));
       case final RefuelEntry refuel:
-        final chain = chainOf[refuel.id];
+        final chain = measurementOf[refuel.id];
         if (chain == null) {
           final last = blocks.lastOrNull;
-          final group = last is _UnchainedBlock ? last : _UnchainedBlock();
+          final group = last is _LooseBlock ? last : _LooseBlock();
           if (group != last) blocks.add(group);
           group.refuels.add(refuel);
         } else if (chain.start == refuel) {
-          blocks.add(_ChainBlock(chain));
+          blocks.add(_MeasurementBlock(chain));
         }
     }
   }
@@ -62,137 +65,196 @@ class HistoryScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final analysis = state.analysis!;
     final blocks = _blocks(state.log, analysis).reversed.toList();
+    final theme = Theme.of(context);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+      padding: const EdgeInsets.fromLTRB(
+        Space.screen,
+        Space.md,
+        Space.screen,
+        120,
+      ),
       children: [
-        if (analysis.issues.isNotEmpty) _IssuesCard(issues: analysis.issues),
-        if (blocks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Nothing logged yet.'),
+        Text('History', style: theme.textTheme.headlineSmall),
+        Text(
+          'Newest first, grouped by measurement. Tap a refuel to fix it.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: Brand.of(context).muted,
           ),
-        for (final block in blocks)
-          switch (block) {
-            _ChainBlock(:final chain) => _ChainCard(chain: chain),
-            _UnchainedBlock(:final refuels) => _UnchainedCard(refuels: refuels),
-            _ServiceBlock(:final service) => _ServiceTile(service: service),
-          },
+        ),
+        const SizedBox(height: Space.lg),
+        if (blocks.isEmpty)
+          const SurfaceCard(
+            child: EmptyState(
+              icon: Icons.receipt_long_rounded,
+              title: 'No refuels yet',
+              body:
+                  'Every refuel you log appears here, grouped into '
+                  'measurements from checkpoint to checkpoint.',
+            ),
+          ),
+        for (final (i, block) in blocks.indexed)
+          Entrance(
+            delay: Duration(milliseconds: 40 * i.clamp(0, 6)),
+            child: switch (block) {
+              _MeasurementBlock(:final chain) => _MeasurementCard(chain: chain),
+              _LooseBlock(:final refuels) => _LooseCard(refuels: refuels),
+              _ServiceBlock(:final service) => _ServiceTile(service: service),
+            },
+          ),
+        if (analysis.issues.isNotEmpty) _ChecksCard(issues: analysis.issues),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Align(
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const ServiceFormScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.build_outlined),
+              label: const Text('Log a service'),
+            ),
+          ),
+        ),
       ],
     );
   }
 }
 
-class _ChainCard extends StatelessWidget {
-  const _ChainCard({required this.chain});
+class _MeasurementCard extends StatelessWidget {
+  const _MeasurementCard({required this.chain});
 
   final Chain chain;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final kmplValue = chain.kmpl;
+    final muted = Brand.of(context).muted;
     final band = chain.band;
+    final value = chain.kmpl;
     final shown = chain.refuels.where((r) => r != chain.end).toList().reversed;
-    final endsAt = chain.end;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
+      child: SurfaceCard(
+        padding: const EdgeInsets.fromLTRB(18, 14, 6, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                _StatusBadge(chain: chain),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Chain at ${chain.level}',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                _ChainMenu(chain: chain),
+                _StatusChip(chain: chain),
+                const Spacer(),
+                _MeasurementMenu(chain: chain),
               ],
             ),
-            const SizedBox(height: 8),
-            if (kmplValue != null && band != null)
+            if (value != null && band != null)
+              // One number at Very good accuracy, the range before that.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        mileageFigure(value, band, chain.confidence),
+                        style: figureStyle(
+                          isSingleFigure(chain.confidence) ? 34 : 30,
+                          weight: FontWeight.w700,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text('km/L', style: figureStyle(16, color: muted)),
+                  if (isSingleFigure(chain.confidence)) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Range ${bandFigure(band)}',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            else
               Text(
-                '${bandText(band)} · ${confidenceLabel(chain.confidence)} '
-                'confidence',
-                style: theme.textTheme.titleLarge,
+                '${chain.litres.toStringAsFixed(1)} L so far',
+                style: figureStyle(
+                  26,
+                  weight: FontWeight.w700,
+                  color: theme.colorScheme.onSurface,
+                ),
               ),
+            const SizedBox(height: 2),
             Text(
               [
-                if (kmplValue != null) 'Midpoint ${kmpl(kmplValue)} km/L',
-                if (chain.distanceKm != null)
-                  chain.status == ChainStatus.open
-                      ? '${km(chain.distanceKm!)} so far'
-                      : km(chain.distanceKm!),
-                '${litres(chain.litres)} counted',
+                chainSpan(context, chain),
+                if (band != null)
+                  'Accuracy: ${accuracyLabel(chain.confidence)}',
               ].join(' · '),
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
-            if (chain.status == ChainStatus.open)
-              Text(_openProgress(chain), style: theme.textTheme.bodySmall),
             if (chain.breakReason case final reason?)
-              Text(breakReasonText(reason), style: theme.textTheme.bodySmall),
-            if (endsAt != null)
-              Text(
-                'Closed by the ${km(endsAt.odometer!)} anchor on '
-                '${date(context, endsAt.date)} (shown in the next chain).',
-                style: theme.textTheme.bodySmall,
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 12),
+                child: Text(
+                  breakReasonText(reason),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
               ),
-            if (chain.status == ChainStatus.flagged) _FlagPanel(chain: chain),
-            const Divider(),
-            for (final refuel in shown)
-              _RefuelTile(
-                refuel: refuel,
-                counted: chain.countedFills.contains(refuel),
-              ),
+            if (chain.status == ChainStatus.flagged)
+              _UnusualPanel(chain: chain),
+            const SizedBox(height: 4),
+            for (final refuel in shown) _RefuelTile(refuel: refuel),
           ],
         ),
       ),
     );
   }
-
-  String _openProgress(Chain chain) {
-    final more = Confidence.litresToNextLevel(chain.litres);
-    if (more == null) return 'High confidence once it closes.';
-    final next = chain.confidence == Confidence.low ? 'Medium' : 'High';
-    return '~${more.ceil()} L more to reach $next.';
-  }
 }
 
-/// The direction-dependent questions for a flagged chain.
-class _FlagPanel extends StatelessWidget {
-  const _FlagPanel({required this.chain});
+/// Plain questions for an unusual measurement, by direction.
+class _UnusualPanel extends StatelessWidget {
+  const _UnusualPanel({required this.chain});
 
   final Chain chain;
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final bike = state.bike!;
     final high = chain.plausibility == Plausibility.aboveRange;
-    final scheme = Theme.of(context).colorScheme;
+    final brand = Brand.of(context);
     return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.fromLTRB(0, 10, 12, 4),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: brand.cautionTint,
+        borderRadius: BorderRadius.circular(Radii.input),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            high
-                ? '${kmpl(chain.kmpl!)} km/L is above the expected '
-                      '${kmpl(bike.expectedKmplMin)}–'
-                      '${kmpl(bike.expectedKmplMax)} km/L for this bike.'
-                : '${kmpl(chain.kmpl!)} km/L is below the expected '
-                      '${kmpl(bike.expectedKmplMin)}–'
-                      '${kmpl(bike.expectedKmplMax)} km/L for this bike.',
-            style: TextStyle(color: scheme.onErrorContainer),
+          Row(
+            children: [
+              Icon(Icons.help_outline_rounded, color: brand.caution, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  high
+                      ? 'Higher than usual for a ${state.bike!.model}.'
+                      : 'Lower than usual for a ${state.bike!.model}.',
+                  style: TextStyle(
+                    color: brand.caution,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -214,8 +276,8 @@ class _FlagPanel extends StatelessWidget {
                   onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Tap a refuel in this chain to fix its amount, or '
-                        'delete it if it was logged twice.',
+                        'Tap a refuel below to fix its amount, or delete it '
+                        'if it was logged twice.',
                       ),
                     ),
                   ),
@@ -223,11 +285,11 @@ class _FlagPanel extends StatelessWidget {
                 ),
               OutlinedButton(
                 onPressed: () => state.decide(chain, ChainDecisionKind.accept),
-                child: const Text('Bike may need attention'),
+                child: const Text('My bike may need attention'),
               ),
               TextButton(
                 onPressed: () => state.decide(chain, ChainDecisionKind.discard),
-                child: const Text('Discard chain'),
+                child: const Text('Ignore it'),
               ),
             ],
           ),
@@ -237,8 +299,8 @@ class _FlagPanel extends StatelessWidget {
   }
 }
 
-class _ChainMenu extends StatelessWidget {
-  const _ChainMenu({required this.chain});
+class _MeasurementMenu extends StatelessWidget {
+  const _MeasurementMenu({required this.chain});
 
   final Chain chain;
 
@@ -247,7 +309,7 @@ class _ChainMenu extends StatelessWidget {
     final state = AppScope.of(context);
     final hasResult = chain.kmpl != null;
     return PopupMenuButton<String>(
-      tooltip: 'Chain actions',
+      tooltip: 'More',
       onSelected: (action) => switch (action) {
         'missed' => Navigator.push(
           context,
@@ -255,124 +317,102 @@ class _ChainMenu extends StatelessWidget {
             builder: (_) => MissedRefuelScreen(chainId: chain.id),
           ),
         ),
-        'discard' => state.decide(chain, ChainDecisionKind.discard),
+        'ignore' => state.decide(chain, ChainDecisionKind.discard),
         'undo' => state.undoDecision(chain),
         _ => null,
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'missed', child: Text('Add missed refuel')),
+        const PopupMenuItem(
+          value: 'missed',
+          child: Text('Add a refuel I forgot'),
+        ),
         if (hasResult && chain.decision != null)
-          const PopupMenuItem(value: 'undo', child: Text('Undo my decision')),
+          const PopupMenuItem(value: 'undo', child: Text('Undo my choice')),
         if (hasResult && chain.status == ChainStatus.closed)
-          const PopupMenuItem(value: 'discard', child: Text('Discard chain')),
+          const PopupMenuItem(value: 'ignore', child: Text('Ignore this one')),
       ],
     );
   }
 }
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.chain});
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.chain});
 
   final Chain chain;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final (background, foreground) = switch (chain.status) {
-      ChainStatus.open => (
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
-      ),
-      ChainStatus.closed => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-      ),
-      ChainStatus.flagged => (scheme.errorContainer, scheme.onErrorContainer),
-      ChainStatus.discarded || ChainStatus.broken => (
-        scheme.surfaceContainerHighest,
-        scheme.onSurfaceVariant,
-      ),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        statusLabel(chain),
-        style: TextStyle(color: foreground, fontWeight: FontWeight.w600),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => StatusPill(
+    statusLabel(chain),
+    tone: switch (chain.status) {
+      ChainStatus.open => Tone.neutral,
+      ChainStatus.closed => Tone.positive,
+      ChainStatus.flagged => Tone.caution,
+      ChainStatus.discarded || ChainStatus.broken => Tone.neutral,
+    },
+    icon: switch (chain.status) {
+      ChainStatus.open => Icons.timelapse_rounded,
+      ChainStatus.closed => Icons.check_rounded,
+      ChainStatus.flagged => Icons.help_outline_rounded,
+      ChainStatus.discarded => Icons.visibility_off_outlined,
+      ChainStatus.broken => Icons.link_off_rounded,
+    },
+  );
 }
 
 class _RefuelTile extends StatelessWidget {
-  const _RefuelTile({required this.refuel, this.counted});
+  const _RefuelTile({required this.refuel});
 
   final RefuelEntry refuel;
 
-  /// Null outside a chain.
-  final bool? counted;
-
   @override
-  Widget build(BuildContext context) {
-    final gauge = refuel.isFull
-        ? 'filled to full'
-        : refuel.gaugeBars == null
-        ? 'gauge unknown'
-        : '${refuel.gaugeBars} bar${refuel.gaugeBars == 1 ? '' : 's'} before';
-    final details = [
-      date(context, refuel.date),
-      if (refuel.odometer != null) km(refuel.odometer!),
-      gauge,
-      if (counted == false) 'not counted here',
-    ];
-    return ListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.only(right: 8),
-      leading: Icon(refuel.isAnchor ? Icons.flag : Icons.local_gas_station),
-      title: Text(
-        '${rupees(refuel.amount)} · ${litres(refuel.litres)}'
-        '${refuel.isAnchor ? ' · anchor' : ''}',
+  Widget build(BuildContext context) => ListTile(
+    dense: true,
+    contentPadding: const EdgeInsets.only(right: 12),
+    leading: Icon(
+      refuel.isAnchor ? Icons.flag_rounded : Icons.local_gas_station_outlined,
+      color: refuel.isAnchor
+          ? Brand.of(context).accent
+          : Brand.of(context).muted,
+    ),
+    title: Text('${rupees(refuel.amount)} · ${litres(refuel.litres)}'),
+    subtitle: Text(
+      [
+        date(context, refuel.date),
+        if (refuel.isAnchor) 'checkpoint',
+        if (refuel.odometer != null) km(refuel.odometer!),
+      ].join(' · '),
+    ),
+    onTap: () => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => RefuelFormScreen(editing: refuel),
       ),
-      subtitle: Text(
-        [
-          details.join(' · '),
-          if (refuel.note.isNotEmpty) refuel.note,
-        ].join('\n'),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => RefuelFormScreen(editing: refuel),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
-class _UnchainedCard extends StatelessWidget {
-  const _UnchainedCard({required this.refuels});
+class _LooseCard extends StatelessWidget {
+  const _LooseCard({required this.refuels});
 
   final List<RefuelEntry> refuels;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Space.md),
+    child: SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(18, 14, 6, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Not in a chain',
+            'Before a checkpoint',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(
-            'Logged before the first anchor (or after a service). They '
-            "don't affect the estimate.",
-            style: Theme.of(context).textTheme.bodySmall,
+            'Counted in your spend; mileage starts at a checkpoint.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Brand.of(context).muted,
+            ),
           ),
           for (final refuel in refuels.reversed) _RefuelTile(refuel: refuel),
         ],
@@ -387,18 +427,18 @@ class _ServiceTile extends StatelessWidget {
   final ServiceEvent service;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    color: Theme.of(context).colorScheme.tertiaryContainer,
-    child: ListTile(
-      leading: const Icon(Icons.build),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Space.md),
+    child: SurfaceCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+      leading: Icon(Icons.build_rounded, color: Brand.of(context).accent),
       title: Text('Service at ${km(service.odometer)}'),
       subtitle: Text(
         [
           date(context, service.date),
           if (service.note.isNotEmpty) service.note,
-          'Results before and after are kept apart.',
-        ].join('\n'),
+        ].join(' · '),
       ),
       onTap: () => Navigator.push(
         context,
@@ -406,20 +446,23 @@ class _ServiceTile extends StatelessWidget {
           builder: (_) => ServiceFormScreen(editing: service),
         ),
       ),
+      ),
     ),
   );
 }
 
-class _IssuesCard extends StatelessWidget {
-  const _IssuesCard({required this.issues});
+class _ChecksCard extends StatelessWidget {
+  const _ChecksCard({required this.issues});
 
   final List<LogIssue> issues;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
+  Widget build(BuildContext context) => SurfaceCard(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
     child: ExpansionTile(
-      leading: const Icon(Icons.info_outline),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      leading: const Icon(Icons.info_outline_rounded),
       title: Text(
         '${issues.length} thing${issues.length == 1 ? '' : 's'} to check',
       ),

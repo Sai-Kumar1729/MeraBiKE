@@ -5,21 +5,32 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
+import '../data/android_bridge.dart';
+import 'bike_art.dart';
+import 'components.dart';
 import 'format.dart';
+import 'instruments.dart';
+import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
 
-/// Shows the "honest mileage" card and shares it as an image: the range,
-/// how much fuel it rests on, and the cost per km. No location, no log.
-Future<void> showShareCard(BuildContext context) =>
-    showDialog<void>(context: context, builder: (_) => const _ShareDialog());
+/// Shows the rider's mileage card and shares it as an image: the number,
+/// the honest range, how much fuel it rests on, and the cost per km. No
+/// location, no log, no phone number.
+Future<void> showShareCard(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (_) => const _ShareSheet(),
+);
 
-class _ShareDialog extends StatefulWidget {
-  const _ShareDialog();
+class _ShareSheet extends StatefulWidget {
+  const _ShareSheet();
 
   @override
-  State<_ShareDialog> createState() => _ShareDialogState();
+  State<_ShareSheet> createState() => _ShareSheetState();
 }
 
-class _ShareDialogState extends State<_ShareDialog> {
+class _ShareSheetState extends State<_ShareSheet> {
   final _card = GlobalKey();
   bool _sharing = false;
 
@@ -27,39 +38,63 @@ class _ShareDialogState extends State<_ShareDialog> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final current = state.analysis?.current;
+    final theme = Theme.of(context);
     if (current == null) {
-      return AlertDialog(
-        title: const Text('Nothing to share yet'),
-        content: const Text('Your card appears with your first result.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(24, 0, 24, 32),
+        child: EmptyState(
+          icon: Icons.ios_share_rounded,
+          title: 'Nothing to share yet',
+          body: 'Your card appears with your first result.',
+        ),
       );
     }
-    return AlertDialog(
-      title: const Text('Share your mileage'),
-      content: RepaintBoundary(
-        key: _card,
-        child: _MileageCard(state: state),
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.screen, 0, Space.screen, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Share your mileage', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'The card shows your mileage and fuel cost only: no location, '
+              'no log, no phone number.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: Brand.of(context).muted,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: RepaintBoundary(
+                key: _card,
+                child: _MileageCard(state: state),
+              ),
+            ),
+            const SizedBox(height: 20),
+            BrandButton(
+              label: 'Share on WhatsApp',
+              icon: Icons.chat_rounded,
+              busy: _sharing,
+              onPressed: () => _share(state, AndroidBridge.whatsApp),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: _sharing ? null : () => _share(state, null),
+              icon: const Icon(Icons.ios_share_rounded),
+              label: const Text('Share'),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          onPressed: _sharing ? null : () => _share(state),
-          icon: const Icon(Icons.share),
-          label: const Text('Share'),
-        ),
-      ],
     );
   }
 
-  Future<void> _share(AppState state) async {
+  Future<void> _share(AppState state, String? target) async {
     setState(() => _sharing = true);
     final current = state.analysis!.current!;
     try {
@@ -69,9 +104,10 @@ class _ShareDialogState extends State<_ShareDialog> {
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       await state.bridge.shareImage(
         png!.buffer.asUint8List(),
-        'My ${state.bike!.model} does ${bandText(current.band)} '
-        '(${confidenceLabel(current.confidence)} confidence), measured from '
+        'My ${state.bike!.model} does ${estimateMileage(current)} '
+        '(accuracy: ${accuracyLabel(current.confidence).toLowerCase()}), measured from '
         '${litres(current.litres)} of real fills. No full tank needed.',
+        target: target,
       );
       if (mounted) Navigator.pop(context);
     } on PlatformException catch (e) {
@@ -84,11 +120,11 @@ class _ShareDialogState extends State<_ShareDialog> {
   void _failed(String why) {
     if (!mounted) return;
     setState(() => _sharing = false);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Could not share: $why')));
+    tell(context, 'Could not share: $why');
   }
 }
 
+/// The card itself: graphite, lime, and only honest numbers.
 class _MileageCard extends StatelessWidget {
   const _MileageCard({required this.state});
 
@@ -96,53 +132,73 @@ class _MileageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final current = state.analysis!.current!;
     final cost = state.rupeesPerKm;
-    return Container(
+    return SizedBox(
       width: 320,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: DefaultTextStyle(
-        style: theme.textTheme.bodyMedium!.copyWith(
-          color: scheme.onPrimaryContainer,
-        ),
+      child: ClusterPanel(
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              state.bike!.model,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: scheme.onPrimaryContainer,
-              ),
+            Row(
+              children: [
+                const BrandMark(size: 20),
+                const Spacer(),
+                Flexible(
+                  child: Text(
+                    state.bikeName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Palette.clusterMuted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            MileageHeadline(
+              value: current.kmpl,
+              band: current.band,
+              confidence: current.confidence,
+              size: 60,
+              animate: false,
+            ),
+            const SizedBox(height: 6),
             Text(
-              bandText(current.band),
-              style: theme.textTheme.headlineMedium?.copyWith(
-                color: scheme.onPrimaryContainer,
+              isSingleFigure(current.confidence)
+                  ? 'Range ${bandText(current.band)}'
+                  : 'Real mileage, as a range',
+              style: const TextStyle(
+                color: Palette.clusterText,
+                fontSize: 15,
                 fontWeight: FontWeight.w600,
               ),
             ),
+            const SizedBox(height: 14),
+            AccuracyScale(litres: current.litres, animate: false),
+            const SizedBox(height: 12),
             Text(
-              '${confidenceLabel(current.confidence)} confidence · measured '
-              'from ${litres(current.litres)} of real fills',
+              'Measured from ${litres(current.litres)} of real fills',
+              style: const TextStyle(color: Palette.clusterText, fontSize: 13),
             ),
             if (cost != null) ...[
-              const SizedBox(height: 8),
-              Text(costPerKmText(cost)),
-            ],
-            const SizedBox(height: 16),
-            Text(
-              'MeraBiKE · no full tank needed · an honest range',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.onPrimaryContainer,
+              const SizedBox(height: 4),
+              Text(
+                costPerKmText(cost),
+                style: const TextStyle(
+                  color: Palette.clusterText,
+                  fontSize: 13,
+                ),
               ),
+            ],
+            const SizedBox(height: 14),
+            const Text(
+              'Measured, not guessed · no full tank needed',
+              style: TextStyle(color: Palette.clusterMuted, fontSize: 11.5),
             ),
           ],
         ),

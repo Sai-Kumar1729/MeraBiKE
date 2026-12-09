@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home-screen widget: what MeraBiKE last knew, and Log refuel. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_title"
+        android:textAllCaps="true"
+        android:letterSpacing="0.08"
+        android:textColor="@color/merabike_lime"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <!-- A range ("40.6–54.9 km/L") is wider than one number: it shrinks to
+         fit on Android 8+, and is cut short with … before that. -->
+    <TextView
+        android:id="@+id/widget_value"
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:layout_marginTop="4dp"
+        android:autoSizeMaxTextSize="26sp"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/widget_empty_value"
+        android:textColor="@color/merabike_text"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:text="@string/widget_empty_detail"
+        android:textColor="@color/merabike_muted"
+        android:textSize="12sp" />
+
+    <!-- Spacer: RemoteViews can't inflate a plain View. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <TextView
+        android:id="@+id/widget_log"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_button"
+        android:gravity="center"
+        android:text="@string/shortcut_log_refuel"
+        android:textColor="@color/merabike_on_lime"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+</LinearLayout>

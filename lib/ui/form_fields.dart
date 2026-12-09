@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import 'format.dart';
+import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
 
 double? parseDecimal(String text) => double.tryParse(text.trim());
 
@@ -61,6 +63,7 @@ class NumberField extends StatelessWidget {
     this.validator,
     this.focusNode,
     this.onChanged,
+    this.style,
   });
 
   final TextEditingController controller;
@@ -72,6 +75,7 @@ class NumberField extends StatelessWidget {
   final FormFieldValidator<String>? validator;
   final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
+  final TextStyle? style;
 
   @override
   Widget build(BuildContext context) => TextFormField(
@@ -81,64 +85,63 @@ class NumberField extends StatelessWidget {
     inputFormatters: [
       FilteringTextInputFormatter.allow(RegExp(decimal ? r'[0-9.]' : r'[0-9]')),
     ],
+    style: style,
     decoration: InputDecoration(
       labelText: label,
       suffixText: unit,
       prefixText: prefix,
       helperText: helper,
       helperMaxLines: 3,
-      border: const OutlineInputBorder(),
     ),
     validator: validator,
     onChanged: onChanged,
   );
 }
 
-/// Amount paid, with ₹100/200/300/500 chips that fill it in.
+/// Amount paid: a large field, with the rider's usual amounts as chips
+/// that fill it in (₹100/200/300/500 until there is a history).
 class AmountField extends StatelessWidget {
   const AmountField({
     super.key,
     required this.controller,
     required this.pricePerLitre,
     required this.onChanged,
+    this.quickAmounts = defaultQuickAmounts,
+    this.focusNode,
   });
 
-  static const quickAmounts = [100, 200, 300, 500];
+  static const defaultQuickAmounts = [100, 200, 300, 500];
 
   final TextEditingController controller;
   final double? pricePerLitre;
   final VoidCallback onChanged;
+  final List<int> quickAmounts;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
     final amount = parseDecimal(controller.text);
     final price = pricePerLitre;
     final litres = amount != null && price != null && price > 0
-        ? ' ≈ ${(amount / price).toStringAsFixed(2)} L'
-        : '';
+        ? '≈ ${(amount / price).toStringAsFixed(2)} L at ${rupees(price)}/L'
+        : 'Tap an amount or type any amount.';
+    final scheme = Theme.of(context).colorScheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final value in quickAmounts)
-              ActionChip(
-                label: Text('₹$value'),
-                onPressed: () {
-                  controller.text = '$value';
-                  onChanged();
-                },
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
         NumberField(
           controller: controller,
+          focusNode: focusNode,
           label: 'Amount paid',
           prefix: '₹ ',
           decimal: true,
-          helper: 'Tap a chip or type any amount.$litres',
+          helper: litres,
+          style: figureStyle(
+            34,
+            weight: FontWeight.w700,
+            color: scheme.onSurface,
+            height: 1.15,
+          ),
           onChanged: (_) => onChanged(),
           validator: (text) {
             final value = parseDecimal(text ?? '');
@@ -146,7 +149,71 @@ class AmountField extends StatelessWidget {
             return null;
           },
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (final (i, value) in quickAmounts.indexed) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                child: _AmountChip(
+                  label: '₹$value',
+                  selected: amount == value,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    controller.text = '$value';
+                    controller.selection = TextSelection.collapsed(
+                      offset: controller.text.length,
+                    );
+                    onChanged();
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
+    );
+  }
+}
+
+class _AmountChip extends StatelessWidget {
+  const _AmountChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? Palette.lime : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Palette.onLime : scheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -196,8 +263,7 @@ class DateField extends StatelessWidget {
     child: InputDecorator(
       decoration: InputDecoration(
         labelText: label,
-        border: const OutlineInputBorder(),
-        suffixIcon: const Icon(Icons.calendar_today),
+        suffixIcon: const Icon(Icons.calendar_today_rounded),
       ),
       child: Text(text),
     ),

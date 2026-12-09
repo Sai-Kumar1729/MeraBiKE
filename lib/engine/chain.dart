@@ -29,6 +29,18 @@ class AnchorLevel {
   /// Bars read before filling; null for [AnchorKind.full].
   final int? bars;
 
+  /// For storing the rider's checkpoint level: "full" or "bars:1".
+  String get key => kind == AnchorKind.full ? 'full' : 'bars:$bars';
+
+  /// Reads [key]'s format; null if it isn't one.
+  static AnchorLevel? parse(String? key) {
+    if (key == 'full') return const AnchorLevel.full();
+    final bars = key != null && key.startsWith('bars:')
+        ? int.tryParse(key.substring(5))
+        : null;
+    return bars == null || bars < 0 ? null : AnchorLevel.bars(bars);
+  }
+
   @override
   bool operator ==(Object other) =>
       other is AnchorLevel && other.kind == kind && other.bars == bars;

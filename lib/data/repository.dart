@@ -8,8 +8,12 @@ import 'database.dart';
 abstract final class SettingKeys {
   static const lastPricePerLitre = 'lastPricePerLitre';
   static const lastFuelGrade = 'lastFuelGrade';
-  static const onboardingDone = 'onboardingDone';
-  static const seeded = 'seeded';
+
+  /// The rider's checkpoint level, as an `AnchorLevel.key` ("bars:1").
+  static const checkpointLevel = 'checkpointLevel';
+
+  /// The rider closed the "sign in to keep your data safe" card.
+  static const signInNudgeDismissed = 'signInNudgeDismissed';
 
   // Reminders. Dates are stored as yyyy-mm-dd.
   static const serviceEveryKm = 'serviceEveryKm';
@@ -17,20 +21,33 @@ abstract final class SettingKeys {
   static const insuranceExpiry = 'insuranceExpiry';
   static const pucExpiry = 'pucExpiry';
 
-  // Automatic backup.
-  static const backupFolderUri = 'backupFolderUri';
-  static const backupFolderName = 'backupFolderName';
-  static const lastBackupAt = 'lastBackupAt';
-  static const lastBackupError = 'lastBackupError';
+  /// Care intervals the rider changed, as JSON:
+  /// {"engineOil": {"km": 3000, "days": 180}, "battery": {}}.
+  static const careIntervals = 'careIntervals';
 
-  /// Settings that belong to this phone (a folder permission is only valid
-  /// on the device that granted it), so they never go into backup files.
-  static const deviceOnly = {
-    backupFolderUri,
-    backupFolderName,
-    lastBackupAt,
-    lastBackupError,
-  };
+  // The bike's own details (Garage). Dates are stored as yyyy-mm-dd.
+  static const bikeNickname = 'bikeNickname';
+  static const bikeRegistration = 'bikeRegistration';
+  static const bikeOwnedSince = 'bikeOwnedSince';
+
+  /// 'system', 'light' or 'dark'.
+  static const themeMode = 'themeMode';
+
+  /// Milestones already celebrated, comma-separated `MilestoneKind` names.
+  static const milestonesSeen = 'milestonesSeen';
+
+  /// The last monthly report the rider closed on Home, as yyyy-mm.
+  static const reportSeen = 'reportSeen';
+
+  /// 'off' when the rider turned phone notifications off; unset is on.
+  static const phoneReminders = 'phoneReminders';
+
+  /// 'yes' once Android's notification permission has been asked for on
+  /// its own (after setting a reminder), so it's asked only once.
+  static const notificationsAsked = 'notificationsAsked';
+
+  /// 'yes' once the app tour has been finished or skipped.
+  static const tourSeen = 'tourSeen';
 }
 
 /// Everything stored, as engine types. Entry ids are database ids as strings.
@@ -40,12 +57,14 @@ class StoredData {
     required this.log,
     required this.decisions,
     required this.settings,
+    this.care = const [],
   });
 
   final Bike? bike;
   final List<LogEntry> log;
   final List<ChainDecision> decisions;
   final Map<String, String> settings;
+  final List<CareRecord> care;
 }
 
 /// Reads and writes the database in engine terms.
@@ -63,6 +82,9 @@ class MileageRepository {
     )..orderBy([(e) => OrderingTerm.asc(e.position)])).get();
     final decisions = await db.select(db.chainDecisions).get();
     final settings = await db.select(db.appSettings).get();
+    final care = await (db.select(
+      db.careRecords,
+    )..orderBy([(r) => OrderingTerm.asc(r.date)])).get();
     return StoredData(
       bike: bikeRow == null ? null : _bikeFromRow(bikeRow),
       log: [for (final row in rows) _entryFromRow(row)],
@@ -75,8 +97,39 @@ class MileageRepository {
           ),
       ],
       settings: {for (final s in settings) s.key: s.value},
+      care: [
+        for (final row in care)
+          if (_careItem(row.item) case final item?)
+            CareRecord(
+              id: '${row.id}',
+              item: item,
+              date: row.date,
+              odometer: row.odometer,
+              note: row.note,
+            ),
+      ],
     );
   }
+
+  /// Saves a care record: a new one when its id is 'new'. Returns its id.
+  Future<int> saveCare(CareRecord record) async {
+    final row = CareRecordsCompanion(
+      item: Value(record.item.name),
+      date: Value(record.date),
+      odometer: Value(record.odometer),
+      note: Value(record.note),
+    );
+    if (record.id == 'new') return db.into(db.careRecords).insert(row);
+    final id = int.parse(record.id);
+    await (db.update(
+      db.careRecords,
+    )..where((r) => r.id.equals(id))).write(row);
+    return id;
+  }
+
+  Future<void> deleteCare(String id) => (db.delete(
+    db.careRecords,
+  )..where((r) => r.id.equals(int.parse(id)))).go();
 
   Future<void> saveBike(Bike bike) =>
       db.into(db.bikeProfiles).insertOnConflictUpdate(_bikeCompanion(bike));
@@ -154,6 +207,7 @@ class MileageRepository {
     await db.delete(db.logEntries).go();
     await db.delete(db.bikeProfiles).go();
     await db.delete(db.appSettings).go();
+    await db.delete(db.careRecords).go();
     final bike = backup.bike;
     if (bike != null) await saveBike(bike);
     for (final (i, entry) in backup.log.indexed) {
@@ -169,6 +223,19 @@ class MileageRepository {
     }
     for (final MapEntry(:key, :value) in backup.settings.entries) {
       await setSetting(key, value);
+    }
+    for (final record in backup.care) {
+      await db
+          .into(db.careRecords)
+          .insert(
+            CareRecordsCompanion.insert(
+              id: Value(int.parse(record.id)),
+              item: record.item.name,
+              date: record.date,
+              odometer: Value(record.odometer),
+              note: Value(record.note),
+            ),
+          );
     }
   });
 
@@ -224,6 +291,9 @@ LogEntry _entryFromRow(LogRow row) => switch (row.kind) {
     note: row.note,
   ),
 };
+
+/// Unknown items (from a newer app version) are skipped.
+CareItem? _careItem(String name) => CareItem.values.asNameMap()[name];
 
 /// Unknown names (say, from a newer app version) read as "not recorded".
 FuelGrade? _grade(String? name) {

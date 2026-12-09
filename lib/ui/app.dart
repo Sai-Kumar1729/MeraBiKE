@@ -1,59 +1,61 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../data/android_bridge.dart';
-import 'bike_screen.dart';
+import '../data/phone_notifier.dart';
+import 'first_run.dart';
+import 'format.dart';
+import 'garage_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'insights_screen.dart';
-import 'onboarding_screen.dart';
 import 'refuel_form_screen.dart';
+import 'settings_screen.dart';
+import 'theme/app_theme.dart';
+import 'tour_screen.dart';
 
 class MeraBikeApp extends StatelessWidget {
   const MeraBikeApp({super.key, required this.state});
 
   final AppState state;
 
+  static final _light = buildTheme(Brightness.light);
+  static final _dark = buildTheme(Brightness.dark);
+
   @override
   Widget build(BuildContext context) => AppScope(
     state: state,
-    child: MaterialApp(
-      title: 'MeraBiKE',
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
-      themeMode: ThemeMode.system,
-      home: const _Root(),
+    child: ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => MaterialApp(
+        title: 'MeraBiKE',
+        debugShowCheckedModeBanner: false,
+        theme: _light,
+        darkTheme: _dark,
+        themeMode: state.themeMode,
+        home: const _Root(),
+      ),
     ),
   );
 }
-
-ThemeData _theme(Brightness brightness) => ThemeData(
-  colorScheme: ColorScheme.fromSeed(
-    seedColor: const Color(0xFF00796B),
-    brightness: brightness,
-  ),
-);
 
 class _Root extends StatelessWidget {
   const _Root();
 
   @override
-  Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    if (!state.onboardingDone) return const OnboardingScreen();
-    if (state.bike == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Set up your bike')),
-        body: const BikeScreen(),
-      );
-    }
-    return const HomeShell();
-  }
+  Widget build(BuildContext context) => AppScope.of(context).onboardingDone
+      ? const HomeShell()
+      : const FirstRunFlow();
 }
 
-/// Home, History, Insights and Bike tabs, with "Log refuel" one tap away (or
-/// one long-press on the app icon).
+/// Opens a screen with the app's standard transition.
+Future<T?> openScreen<T>(BuildContext context, Widget screen) =>
+    Navigator.push<T>(context, MaterialPageRoute<T>(builder: (_) => screen));
+
+/// Home, History, Insights and Garage, with "Log refuel" one tap away (or
+/// one long-press on the app icon, or the home-screen widget).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -62,13 +64,103 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _bikeTab = 3;
+  static const _historyTab = 1;
+  static const _garageTab = 3;
   int _tab = 0;
+  AppState? _state;
+  (String, String, int?)? _widgetShown;
+  List<ScheduledNotice>? _noticesScheduled;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _listenForShortcut());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _listenForShortcut();
+      _state = AppScope.read(context)
+        ..addListener(_updateWidget)
+        ..addListener(_updateNotices);
+      _updateWidget();
+      _updateNotices();
+      // A new rider, just past "Your bike": the short tour, once.
+      if (_state!.shouldOfferTour) {
+        Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            fullscreenDialog: true,
+            builder: (_) => const TourScreen(),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _state
+      ?..removeListener(_updateWidget)
+      ..removeListener(_updateNotices);
+    super.dispose();
+  }
+
+  /// Keeps the phone's scheduled notifications in step with the reminders,
+  /// in the rider's words. Rescheduled only when they change.
+  void _updateNotices() {
+    final state = _state;
+    if (state == null || !state.notifier.available) return;
+    final notices = [
+      for (final n in state.noticePlan)
+        ScheduledNotice(
+          id: n.id,
+          at: n.at,
+          title: noticeTitle(n),
+          body: noticeBody(n, state.bikeName),
+        ),
+    ];
+    if (_noticesScheduled != null && listEquals(notices, _noticesScheduled)) {
+      return;
+    }
+    _noticesScheduled = notices;
+    state.notifier.replaceAll(notices).catchError((Object _) {
+      // The plugin failed: the reminders still show inside the app.
+    });
+  }
+
+  /// Keeps the home-screen widget in step with the app, in the rider's
+  /// words. Sent only when the summary changes.
+  void _updateWidget() {
+    final state = _state;
+    final analysis = state?.analysis;
+    if (state == null || analysis == null) return;
+    final current = analysis.current;
+    final open = analysis.openChain;
+    final summary = current != null
+        ? (
+            estimateMileage(current),
+            isSingleFigure(current.confidence)
+                ? '${bandText(current.band)} · Very good'
+                : 'Accuracy: ${accuracyLabel(current.confidence)} · log more '
+                      'for one number',
+            accuracyColor(current.confidence).toARGB32(),
+          )
+        : open != null
+        ? (
+            'Measuring…',
+            '${open.litres.toStringAsFixed(1)} L logged since your checkpoint',
+            null,
+          )
+        : (
+            'Log a refuel',
+            'Start measuring ${checkpointHabit(state.checkpointLevel)}.',
+            null,
+          );
+    if (summary == _widgetShown) return;
+    _widgetShown = summary;
+    state.bridge
+        .updateWidget(value: summary.$1, detail: summary.$2, color: summary.$3)
+        .catchError((Object _) {
+          // No widget support here (tests, other platforms).
+        });
   }
 
   Future<void> _listenForShortcut() async {
@@ -87,43 +179,72 @@ class _HomeShellState extends State<HomeShell> {
 
   void _logRefuel() {
     if (!mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => const RefuelFormScreen()),
-    );
+    openScreen<void>(context, const RefuelFormScreen());
   }
 
+  void _openSettings() => openScreen<void>(context, const SettingsScreen());
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MeraBiKE')),
-    body: IndexedStack(
-      index: _tab,
-      children: [
-        HomeScreen(
-          onOpenHistory: () => setState(() => _tab = 1),
-          onOpenBike: () => setState(() => _tab = _bikeTab),
+  Widget build(BuildContext context) {
+    final showFab = _tab != _garageTab;
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _tab,
+          children: [
+            HomeScreen(
+              onLogRefuel: _logRefuel,
+              onOpenHistory: () => setState(() => _tab = _historyTab),
+              onOpenGarage: () => setState(() => _tab = _garageTab),
+              onOpenSettings: _openSettings,
+            ),
+            const HistoryScreen(),
+            const InsightsScreen(),
+            GarageScreen(onOpenSettings: _openSettings),
+          ],
         ),
-        const HistoryScreen(),
-        const InsightsScreen(),
-        const BikeScreen(),
-      ],
-    ),
-    floatingActionButton: _tab == _bikeTab
-        ? null
-        : FloatingActionButton.extended(
-            onPressed: _logRefuel,
-            icon: const Icon(Icons.local_gas_station),
-            label: const Text('Log refuel'),
+      ),
+      floatingActionButton: showFab
+          ? FloatingActionButton.extended(
+              heroTag: 'log-refuel',
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                _logRefuel();
+              },
+              icon: const Icon(Icons.local_gas_station_rounded),
+              label: const Text('Log refuel'),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (tab) {
+          HapticFeedback.selectionClick();
+          setState(() => _tab = tab);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.speed_outlined),
+            selectedIcon: Icon(Icons.speed_rounded),
+            label: 'Home',
           ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (tab) => setState(() => _tab = tab),
-      destinations: const [
-        NavigationDestination(icon: Icon(Icons.speed), label: 'Home'),
-        NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-        NavigationDestination(icon: Icon(Icons.insights), label: 'Insights'),
-        NavigationDestination(icon: Icon(Icons.two_wheeler), label: 'Bike'),
-      ],
-    ),
-  );
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
+            label: 'History',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights_rounded),
+            label: 'Insights',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.two_wheeler_outlined),
+            selectedIcon: Icon(Icons.two_wheeler_rounded),
+            label: 'Garage',
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'components.dart';
 import 'form_fields.dart';
 import 'format.dart';
 
@@ -71,13 +72,13 @@ class _MissedRefuelScreenState extends State<MissedRefuelScreen> {
     final chain = chains.where((c) => c.id == _chainId).firstOrNull;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Add missed refuel')),
+      appBar: AppBar(title: const Text('Add a refuel I forgot')),
       body: chain == null
           ? const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                'There are no chains yet. Log your refuels normally; a '
-                'missed refuel only matters inside a chain.',
+                'Nothing to add to yet. A forgotten refuel only matters '
+                'inside a measurement, which starts at a checkpoint.',
               ),
             )
           : Form(
@@ -102,8 +103,7 @@ class _MissedRefuelScreenState extends State<MissedRefuelScreen> {
                     initialValue: chain.id,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Goes into chain',
-                      border: OutlineInputBorder(),
+                      labelText: 'Goes into the measurement',
                     ),
                     items: [
                       for (final c in chains.reversed)
@@ -130,10 +130,10 @@ class _MissedRefuelScreenState extends State<MissedRefuelScreen> {
                     onChanged: (grade) => setState(() => _grade = grade),
                   ),
                   const SizedBox(height: 24),
-                  FilledButton.icon(
+                  BrandButton(
                     onPressed: () => _save(chain),
-                    icon: const Icon(Icons.check),
-                    label: const Text('Add to chain'),
+                    icon: Icons.check_rounded,
+                    label: 'Add refuel',
                   ),
                 ],
               ),

@@ -3,14 +3,12 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mera_bike/app/app_state.dart';
-import 'package:mera_bike/data/auto_backup.dart';
 import 'package:mera_bike/data/backup.dart';
 import 'package:mera_bike/data/database.dart';
 import 'package:mera_bike/data/repository.dart';
-import 'package:mera_bike/data/seed.dart';
 import 'package:mera_bike/engine/engine.dart';
 
-import '../support/fake_bridge.dart';
+import '../support/fixtures.dart';
 
 /// The Phase 2 (schema 1) tables, as an installed app would have them.
 const _schema1 = '''
@@ -68,8 +66,9 @@ void main() {
       final after = (await repo.load()).log.last as RefuelEntry;
       expect(after.grade, FuelGrade.premium);
 
+      // Upgraded all the way: 1 → 2 (fuel grade) → 3 (care records).
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 2);
+      expect(version.data.values.single, 3);
     });
   });
 
@@ -100,107 +99,22 @@ void main() {
     });
   });
 
-  group('auto-backup files', () {
-    test('one file per day', () {
-      expect(
-        autoBackupFileName(DateTime(2026, 3, 7, 22)),
-        'merabike-auto-2026-03-07.json',
-      );
-    });
-
-    test('prunes our oldest files beyond seven and nothing else', () {
-      final names = [
-        for (var d = 1; d <= 9; d++) autoBackupFileName(DateTime(2026, 11, d)),
-        'notes.txt',
-        'merabike-backup-2026-11-01.json', // a manual export
-      ];
-      expect(autoBackupsToDelete(names), [
-        'merabike-auto-2026-11-01.json',
-        'merabike-auto-2026-11-02.json',
-      ]);
-      expect(autoBackupsToDelete(names.take(7)), isEmpty);
-    });
-  });
-
   group('app state', () {
     late AppDatabase db;
-    late FakeBridge bridge;
     late AppState state;
 
     setUp(() async {
       db = AppDatabase(NativeDatabase.memory());
       final repo = MileageRepository(db);
-      await seedOnFirstLaunch(repo, catalog);
-      bridge = FakeBridge();
+      await loadOwnerData(repo, catalog);
       state = AppState(
         repo,
         catalog,
-        bridge: bridge,
         clock: () => DateTime(2026, 11, 24, 10, 30),
       );
       await state.load();
     });
     tearDown(() => db.close());
-
-    test('turning on auto-backup writes today\'s file at once', () async {
-      expect(state.autoBackupOn, isFalse);
-      expect(await state.chooseBackupFolder(), isTrue);
-      expect(bridge.files.keys, ['merabike-auto-2026-11-24.json']);
-      expect(decodeBackup(bridge.files.values.single).log, hasLength(5));
-      expect(state.lastBackupAt, DateTime(2026, 11, 24, 10, 30));
-      expect(state.backupFolderName, 'MeraBiKE');
-    });
-
-    test(
-      'every change is backed up; old days are pruned, other files kept',
-      () async {
-        bridge.files.addAll({
-          for (var d = 1; d <= 8; d++)
-            autoBackupFileName(DateTime(2026, 11, d)): '{}',
-          'notes.txt': 'mine',
-        });
-        await state.chooseBackupFolder();
-        final ours = bridge.files.keys.where(
-          (n) => n.startsWith('merabike-auto'),
-        );
-        expect(ours, hasLength(7));
-        expect(bridge.files, contains('notes.txt'));
-        expect(bridge.files, isNot(contains('merabike-auto-2026-11-01.json')));
-
-        await state.addRefuel(refuel(grade: FuelGrade.premium));
-        final today = decodeBackup(
-          bridge.files['merabike-auto-2026-11-24.json']!,
-        );
-        expect(today.log, hasLength(6));
-      },
-    );
-
-    test(
-      'a failed backup is recorded, and the change is still saved',
-      () async {
-        await state.chooseBackupFolder();
-        bridge.failWrites = true;
-        await state.addRefuel(refuel());
-        expect(state.log, hasLength(6));
-        expect(state.lastBackupError, contains('Pick the folder again'));
-
-        bridge.failWrites = false;
-        await state.backupNow();
-        expect(state.lastBackupError, isNull);
-      },
-    );
-
-    test('exports leave out this phone\'s folder; imports keep it', () async {
-      await state.chooseBackupFolder();
-      final json = state.exportJson(DateTime(2026, 11, 24));
-      final settings = decodeBackup(json).settings;
-      for (final key in SettingKeys.deviceOnly) {
-        expect(settings, isNot(contains(key)), reason: key);
-      }
-      await state.importJson(json);
-      expect(state.autoBackupOn, isTrue);
-      expect(state.log, hasLength(5));
-    });
 
     test('reminders are saved, shown, and cleared', () async {
       await state.saveReminders(

@@ -3,9 +3,13 @@ library;
 
 export 'analysis.dart';
 export 'bike_catalog.dart';
+export 'care.dart';
 export 'chain.dart';
+export 'discoveries.dart';
 export 'estimate.dart';
 export 'insights.dart';
 export 'logging_rules.dart';
+export 'milestones.dart';
 export 'models.dart';
+export 'notices.dart';
 export 'reminders.dart';

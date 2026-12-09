@@ -68,7 +68,22 @@ class AppSettings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [BikeProfiles, LogEntries, ChainDecisions, AppSettings])
+/// Bike care done (oil, chain, …). Never part of the log: care records don't
+/// touch measurements. Added in schema 3.
+@DataClassName('CareRow')
+class CareRecords extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// A `CareItem` name.
+  TextColumn get item => text()();
+  DateTimeColumn get date => dateTime()();
+  IntColumn get odometer => integer().nullable()();
+  TextColumn get note => text().withDefault(const Constant(''))();
+}
+
+@DriftDatabase(
+  tables: [BikeProfiles, LogEntries, ChainDecisions, AppSettings, CareRecords],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -82,14 +97,15 @@ class AppDatabase extends _$AppDatabase {
     }),
   );
 
-  /// 1: Phase 2. 2: fuel grade on log entries.
+  /// 1: Phase 2. 2: fuel grade on log entries. 3: care records.
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.addColumn(logEntries, logEntries.fuelGrade);
+      if (from < 3) await m.createTable(careRecords);
     },
   );
 }

@@ -1,10 +1,23 @@
-/// Pure rules behind the logging screens: the anchor toggle's default, where a
-/// missed refuel goes, and the rough km-left figure.
+/// Pure rules behind the logging screens: which refuels are checkpoints,
+/// where a missed refuel goes, and the rough km-left figure.
 library;
 
 import 'analysis.dart';
 import 'chain.dart';
 import 'models.dart';
+
+/// Whether a refuel is one of the rider's checkpoints (an anchor, in engine
+/// terms). The rider picks their [checkpoint] level once, at setup ("when it
+/// drops to 1 bar", or "I fill the tank full"); a refuel at that level is a
+/// checkpoint automatically, so riders never deal with anchors directly.
+bool isCheckpoint({
+  required AnchorLevel checkpoint,
+  required int? gaugeBars,
+  required bool isFull,
+}) => switch (checkpoint.kind) {
+  AnchorKind.full => isFull,
+  AnchorKind.prefill => !isFull && gaugeBars == checkpoint.bars,
+};
 
 /// What marking a new refuel as an anchor would do.
 enum AnchorEffect {
@@ -29,10 +42,6 @@ AnchorEffect anchorEffect(Chain? openChain, AnchorLevel? level) {
       ? AnchorEffect.closesChain
       : AnchorEffect.breaksChain;
 }
-
-/// The anchor toggle starts on unless that would throw away the open chain.
-bool anchorOnByDefault(AnchorEffect effect) =>
-    effect == AnchorEffect.startsChain || effect == AnchorEffect.closesChain;
 
 /// The chain a missed refuel on [date] most likely belongs to: the last chain
 /// that started on or before that day. Null when no chain covers it.

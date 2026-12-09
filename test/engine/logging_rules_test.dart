@@ -4,32 +4,56 @@ import 'package:mera_bike/engine/engine.dart';
 import 'helpers.dart';
 
 void main() {
-  group('anchor toggle default', () {
+  group('checkpoints', () {
+    const oneBar = AnchorLevel.bars(1);
+    const full = AnchorLevel.full();
+
+    test('a refuel at the rider\'s level is a checkpoint, others are not', () {
+      expect(
+        isCheckpoint(checkpoint: oneBar, gaugeBars: 1, isFull: false),
+        isTrue,
+      );
+      expect(
+        isCheckpoint(checkpoint: oneBar, gaugeBars: 2, isFull: false),
+        isFalse,
+      );
+      expect(
+        isCheckpoint(checkpoint: oneBar, gaugeBars: null, isFull: false),
+        isFalse,
+      );
+      expect(
+        isCheckpoint(checkpoint: oneBar, gaugeBars: null, isFull: true),
+        isFalse,
+      );
+      expect(
+        isCheckpoint(checkpoint: full, gaugeBars: null, isFull: true),
+        isTrue,
+      );
+      expect(
+        isCheckpoint(checkpoint: full, gaugeBars: 1, isFull: false),
+        isFalse,
+      );
+    });
+
+    test('the level is stored as a short key and read back', () {
+      expect(oneBar.key, 'bars:1');
+      expect(full.key, 'full');
+      expect(AnchorLevel.parse('bars:2'), const AnchorLevel.bars(2));
+      expect(AnchorLevel.parse('full'), full);
+      expect(AnchorLevel.parse('nonsense'), isNull);
+      expect(AnchorLevel.parse(null), isNull);
+    });
+
     final open1Bar = analyzeLog(
       (LogBuilder()..barsAnchor('a1', odo: 1000, bars: 1, amount: 100)).entries,
       testBike,
     ).openChain;
 
-    test('gauge unknown: cannot be an anchor', () {
+    test('what a checkpoint does: starts or completes a measurement', () {
+      expect(anchorEffect(null, oneBar), AnchorEffect.startsChain);
+      expect(anchorEffect(open1Bar, oneBar), AnchorEffect.closesChain);
+      expect(anchorEffect(open1Bar, full), AnchorEffect.breaksChain);
       expect(anchorEffect(open1Bar, null), AnchorEffect.notPossible);
-    });
-
-    test('no open chain: starts one, on by default', () {
-      final effect = anchorEffect(null, const AnchorLevel.bars(1));
-      expect(effect, AnchorEffect.startsChain);
-      expect(anchorOnByDefault(effect), isTrue);
-    });
-
-    test('same level as the open chain: closes it, on by default', () {
-      final effect = anchorEffect(open1Bar, const AnchorLevel.bars(1));
-      expect(effect, AnchorEffect.closesChain);
-      expect(anchorOnByDefault(effect), isTrue);
-    });
-
-    test('different level: would break the chain, off by default', () {
-      final effect = anchorEffect(open1Bar, const AnchorLevel.full());
-      expect(effect, AnchorEffect.breaksChain);
-      expect(anchorOnByDefault(effect), isFalse);
     });
   });
 

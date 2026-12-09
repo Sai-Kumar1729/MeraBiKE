@@ -299,7 +299,7 @@ Map<LogEntry, int> _trackOdometer(
           entryId: entry.id,
           message:
               '$reading km has more digits than the ${bike.odometerDigits}-digit '
-              'odometer in Bike setup. Check the reading or the setting.',
+              'odometer set in Settings. Check the reading or the setting.',
         ),
       );
     }
@@ -311,7 +311,7 @@ Map<LogEntry, int> _trackOdometer(
             kind: IssueKind.odometerRolledOver,
             entryId: entry.id,
             message:
-                'Odometer rolled over ($lastReading → $reading km); counted '
+                'Odometer rolled over ($lastReading to $reading km); counted '
                 'as ${reading + offset} km. If that is a typo, fix the reading.',
           ),
         );

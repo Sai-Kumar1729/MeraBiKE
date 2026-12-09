@@ -1,14 +1,104 @@
 {
-  "schemaVersion": 1,
-  "notice": "UNVERIFIED PLACEHOLDERS. Every number below is a rough guess to be checked against the owner's manual and real-world data. tankLitres = listed tank capacity. gaugeBars = bars on a digital gauge; for a needle gauge, its marked divisions. expectedKmplMin/Max = a wide plausibility fence for catching logging mistakes, not a mileage claim. Set \"verified\": true once a model has been checked.",
+  "schemaVersion": 2,
+  "notice": "UNVERIFIED PLACEHOLDERS. Every number below is a rough guess to be checked against the owner's manual and real-world data. tankLitres = listed tank capacity. gaugeBars = bars on a digital gauge; for a needle gauge, its marked divisions. expectedKmplMin/Max = a wide plausibility fence for catching logging mistakes, not a mileage claim. Set \"verified\": true once a model has been checked. care = the maker's periodic maintenance schedule for the bike-care reminders (km and/or days; days follow the maker's service interval where the schedule gives km only). careSource says where it came from; careFromManual is true only when the maker's own document was read.",
   "models": [
-    { "model": "Hero Splendor Plus", "tankLitres": 9.8, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false },
-    { "model": "Hero HF Deluxe", "tankLitres": 9.6, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false },
-    { "model": "Hero Glamour", "tankLitres": 10.0, "gaugeBars": 5, "expectedKmplMin": 40, "expectedKmplMax": 65, "verified": false },
-    { "model": "Honda Shine 125", "tankLitres": 10.5, "gaugeBars": 4, "expectedKmplMin": 45, "expectedKmplMax": 70, "verified": false },
-    { "model": "Honda SP 125", "tankLitres": 11.2, "gaugeBars": 6, "expectedKmplMin": 45, "expectedKmplMax": 70, "verified": false },
-    { "model": "Bajaj Platina 100", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 55, "expectedKmplMax": 85, "verified": false },
-    { "model": "TVS Star City Plus", "tankLitres": 10.0, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false },
-    { "model": "TVS Radeon", "tankLitres": 10.0, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 75, "verified": false }
+    {
+      "model": "Hero Splendor Plus", "tankLitres": 9.8, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false,
+      "careSource": "Hero MotoCorp maintenance schedule for the Splendor+ (heromotocorp.com), read Dec 2026. Paid service every 3,000 km or 90 days; oil every 6,000 km; drive chain cleaned, lubed and adjusted every 2,000 km; air filter replaced every 15,000 km (sooner in dust).",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 2000 },
+        "airFilter": { "km": 15000 },
+        "brakes": { "km": 3000, "days": 90 },
+        "battery": { "km": 3000, "days": 90 }
+      }
+    },
+    {
+      "model": "Hero HF Deluxe", "tankLitres": 9.6, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false,
+      "careSource": "Hero MotoCorp maintenance schedule for the HF Deluxe (heromotocorp.com), read Dec 2026. Same intervals as the Splendor+.",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 2000 },
+        "airFilter": { "km": 15000 },
+        "brakes": { "km": 3000, "days": 90 },
+        "battery": { "km": 3000, "days": 90 }
+      }
+    },
+    {
+      "model": "Hero Glamour", "tankLitres": 10.0, "gaugeBars": 5, "expectedKmplMin": 40, "expectedKmplMax": 65, "verified": false,
+      "careSource": "Hero MotoCorp maintenance schedule for the Glamour (heromotocorp.com), read Dec 2026. Oil every 6,000 km (top up every 3,000 km); drive chain every 2,000 km; air filter every 15,000 km; brakes checked at every 3,000 km / 90-day service.",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 2000 },
+        "airFilter": { "km": 15000 },
+        "brakes": { "km": 3000, "days": 90 },
+        "battery": { "km": 3000, "days": 90 }
+      }
+    },
+    {
+      "model": "Honda Shine 125", "tankLitres": 10.5, "gaugeBars": 4, "expectedKmplMin": 45, "expectedKmplMax": 70, "verified": false,
+      "careSource": "NOT from Honda's own manual (it could not be downloaded): published summaries of Honda's schedule, Dec 2026. Service every 6,000 km or 6 months; chain lube about every 1,000 km; air filter replacement figures disagree (12,000 to 18,000 km), the shorter one is used.",
+      "careFromManual": false,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 1000 },
+        "airFilter": { "km": 12000 },
+        "brakes": { "km": 6000, "days": 180 },
+        "battery": { "km": 6000, "days": 180 }
+      }
+    },
+    {
+      "model": "Honda SP 125", "tankLitres": 11.2, "gaugeBars": 6, "expectedKmplMin": 45, "expectedKmplMax": 70, "verified": false,
+      "careSource": "NOT from Honda's own manual (it could not be downloaded): published summaries of Honda's schedule, Dec 2026. Service every 6,000 km or 6 months; chain lube about every 1,000 km; air filter replacement figures disagree (12,000 to 18,000 km), the shorter one is used.",
+      "careFromManual": false,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 1000 },
+        "airFilter": { "km": 12000 },
+        "brakes": { "km": 6000, "days": 180 },
+        "battery": { "km": 6000, "days": 180 }
+      }
+    },
+    {
+      "model": "Bajaj Platina 100", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 55, "expectedKmplMax": 85, "verified": false,
+      "careSource": "Bajaj Platina 100 owner's manual (2026, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); drive chain cleaned, lubed and adjusted at every service; air filter replaced every 15,000 km.",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 10000, "days": 240 },
+        "chainLube": { "km": 5000, "days": 120 },
+        "airFilter": { "km": 15000 },
+        "brakes": { "km": 5000, "days": 120 },
+        "battery": { "km": 5000, "days": 120 }
+      }
+    },
+    {
+      "model": "TVS Star City Plus", "tankLitres": 10.0, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 80, "verified": false,
+      "careSource": "TVS StaR City+ user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 3,000 km or 3 months (oil checked, chain cleaned, lubed and adjusted, brakes and battery checked); oil replaced every 6,000 km or 6 months; air filter every 12,000 km; tyre pressure weekly.",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 3000, "days": 90 },
+        "airFilter": { "km": 12000 },
+        "brakes": { "km": 3000, "days": 90 },
+        "battery": { "km": 3000, "days": 90 },
+        "tyres": { "days": 7 }
+      }
+    },
+    {
+      "model": "TVS Radeon", "tankLitres": 10.0, "gaugeBars": 4, "expectedKmplMin": 50, "expectedKmplMax": 75, "verified": false,
+      "careSource": "TVS Radeon user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 6,000 km or 6 months (oil replaced, chain cleaned, lubed and adjusted, brakes and battery checked); air filter every 12,000 km; tyre pressure weekly. The manual also asks riders to lube the chain often and after rain or a wash.",
+      "careFromManual": true,
+      "care": {
+        "engineOil": { "km": 6000, "days": 180 },
+        "chainLube": { "km": 6000, "days": 180 },
+        "airFilter": { "km": 12000 },
+        "brakes": { "km": 6000, "days": 180 },
+        "battery": { "km": 6000, "days": 180 },
+        "tyres": { "days": 7 }
+      }
+    }
   ]
 }

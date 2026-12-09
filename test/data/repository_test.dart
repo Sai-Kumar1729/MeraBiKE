@@ -5,8 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mera_bike/data/backup.dart';
 import 'package:mera_bike/data/database.dart';
 import 'package:mera_bike/data/repository.dart';
-import 'package:mera_bike/data/seed.dart';
 import 'package:mera_bike/engine/engine.dart';
+
+import '../support/fixtures.dart';
 
 void main() {
   late AppDatabase db;
@@ -28,40 +29,15 @@ void main() {
     pricePerLitre: 116,
   );
 
-  test(
-    'first launch loads the Glamour and the owner\'s five entries',
-    () async {
-      await seedOnFirstLaunch(repo, catalog);
-      final data = await repo.load();
-      expect(data.bike!.model, 'Hero Glamour');
-      expect(data.log, hasLength(5));
-      expect(data.log.map((e) => e.odometer), [
-        83050,
-        null,
-        null,
-        83308,
-        83336,
-      ]);
-      expect((data.log.first as RefuelEntry).note, placeholderDateNote);
-      expect(data.settings[SettingKeys.lastPricePerLitre], '116');
-
-      final chain = analyzeLog(data.log, data.bike!).chains.first;
-      expect(chain.distanceKm, 258);
-      expect(chain.kmpl, closeTo(32.1, 0.05));
-    },
-  );
-
-  test('seeding runs once, even after the log is emptied', () async {
-    await seedOnFirstLaunch(repo, catalog);
-    for (final entry in (await repo.load()).log) {
-      await repo.deleteEntry(entry.id);
-    }
-    await seedOnFirstLaunch(repo, catalog);
-    expect((await repo.load()).log, isEmpty);
+  test('a new install starts empty: no bike, no refuels', () async {
+    final data = await repo.load();
+    expect(data.bike, isNull);
+    expect(data.log, isEmpty);
+    expect(data.settings, isEmpty);
   });
 
   test('inserting in the middle keeps the order (missed refuel)', () async {
-    await seedOnFirstLaunch(repo, catalog);
+    await loadOwnerData(repo, catalog);
     var data = await repo.load();
     final chain = analyzeLog(data.log, data.bike!).chains.first;
     final missed = fill(232, on: DateTime(2026, 11, 10));
@@ -86,7 +62,7 @@ void main() {
   test(
     'deleting closes the gap and drops decisions about that anchor',
     () async {
-      await seedOnFirstLaunch(repo, catalog);
+      await loadOwnerData(repo, catalog);
       var data = await repo.load();
       final start = data.log[0].id;
       final end = data.log[3].id;
@@ -115,7 +91,7 @@ void main() {
   );
 
   test('editing keeps the entry in its place', () async {
-    await seedOnFirstLaunch(repo, catalog);
+    await loadOwnerData(repo, catalog);
     final data = await repo.load();
     final second = data.log[1] as RefuelEntry;
     await repo.updateEntry(
@@ -134,7 +110,7 @@ void main() {
   test(
     'import replaces everything and keeps ids, so decisions still apply',
     () async {
-      await seedOnFirstLaunch(repo, catalog);
+      await loadOwnerData(repo, catalog);
       final data = await repo.load();
       final decision = ChainDecision(
         startEntryId: data.log[0].id,

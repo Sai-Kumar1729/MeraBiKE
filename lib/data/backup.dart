@@ -7,7 +7,11 @@ import 'dart:convert';
 import '../engine/engine.dart';
 
 const backupFormat = 'merabike-backup';
-const backupVersion = 1;
+
+/// 1: Phase 2. 2: care records ("care"). Version 1 files still load; an
+/// app that reads only version 1 refuses version 2 rather than silently
+/// dropping the care records.
+const backupVersion = 2;
 
 /// The whole data set. Entry ids are the database ids, as strings.
 class Backup {
@@ -16,16 +20,24 @@ class Backup {
     required this.log,
     required this.decisions,
     required this.settings,
+    this.care = const [],
   });
 
   final Bike? bike;
   final List<LogEntry> log;
   final List<ChainDecision> decisions;
   final Map<String, String> settings;
+  final List<CareRecord> care;
 }
 
-String encodeBackup(Backup backup, {required DateTime exportedAt}) =>
-    const JsonEncoder.withIndent('  ').convert({
+/// The backup as JSON: indented for files people may open, [compact] for the
+/// cloud copy (a Firestore document holds at most 1 MB: years of refuels).
+String encodeBackup(
+  Backup backup, {
+  required DateTime exportedAt,
+  bool compact = false,
+}) => (compact ? const JsonEncoder() : const JsonEncoder.withIndent('  '))
+    .convert({
       'format': backupFormat,
       'version': backupVersion,
       'exportedAt': exportedAt.toIso8601String(),
@@ -40,6 +52,16 @@ String encodeBackup(Backup backup, {required DateTime exportedAt}) =>
           },
       ],
       'settings': backup.settings,
+      'care': [
+        for (final r in backup.care)
+          {
+            'id': int.parse(r.id),
+            'item': r.item.name,
+            'date': r.date.toIso8601String(),
+            'odometer': r.odometer,
+            'note': r.note,
+          },
+      ],
     });
 
 /// Parses and fully validates a backup. Throws [FormatException] with a
@@ -85,6 +107,10 @@ Backup decodeBackup(String text) {
         for (final MapEntry(:key, :value) in _map(root['settings']).entries)
           key: '$value',
       },
+      care: [
+        if (root['care'] != null)
+          for (final c in _list(root, 'care')) ?_careFromJson(_map(c)),
+      ],
     );
   } on FormatException catch (e) {
     throw FormatException('Backup is damaged: ${e.message}');
@@ -166,6 +192,22 @@ LogEntry _entryFromJson(Map<String, Object?> json) {
     ),
     final kind => throw FormatException('entry $id has unknown kind "$kind"'),
   };
+}
+
+/// Since version 2. An item this app doesn't know is skipped.
+CareRecord? _careFromJson(Map<String, Object?> json) {
+  final item = CareItem.values.asNameMap()[_get<String>(json, 'item')];
+  final date = DateTime.tryParse(_get<String>(json, 'date'));
+  final id = _get<int>(json, 'id');
+  if (date == null) throw FormatException('care record $id has a bad date');
+  if (item == null) return null;
+  return CareRecord(
+    id: '$id',
+    item: item,
+    date: date,
+    odometer: _opt<int>(json, 'odometer'),
+    note: _opt<String>(json, 'note') ?? '',
+  );
 }
 
 /// Optional since Phase 3; an unknown name reads as "not recorded".

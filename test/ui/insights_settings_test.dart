@@ -1,0 +1,244 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mera_bike/engine/engine.dart';
+
+import '../support/fake_cloud.dart';
+import 'harness.dart';
+
+void main() {
+  final today = DateTime(2026, 11, 24);
+
+  Future<void> scrollTo(WidgetTester tester, Finder finder) =>
+      tester.scrollUntilVisible(
+        finder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+  testWidgets('Insights: cost range, trend, spend and the fuel comparison', (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: today);
+    await h.acceptUnusual(tester);
+    await h.tap(tester, find.text('Insights'));
+
+    // ₹116 ÷ 35.21..29.51 km/L.
+    expect(find.text('₹3.29–3.93'), findsOneWidget);
+    // The five fills (1–14 Nov): ₹1,208, about ₹40 a day.
+    expect(find.text('₹1,208'), findsWidgets);
+    expect(find.text('About ₹40 a day'), findsOneWidget);
+    expect(find.text('Average price you paid'), findsOneWidget);
+    // The what-if needs a best result to compare with: not with only one.
+    expect(find.textContaining('What if'), findsNothing);
+    expectPlainWords(tester, screen: 'Insights, money');
+
+    await scrollTo(tester, find.text('Nov 2026'));
+    expect(find.textContaining('5 refuels'), findsOneWidget);
+
+    await scrollTo(tester, find.text('Mileage trend'));
+    // 8.03 L measured is "very good": one number, with its range.
+    await scrollTo(
+      tester,
+      find.textContaining('32.1 km/L (range 29.5–35.2 km/L) · 8.03 L · Done'),
+    );
+    // One result is too few to say how steady the mileage is.
+    expect(find.textContaining('With three or more results'), findsOneWidget);
+
+    // These fills have no fuel type.
+    await scrollTo(tester, find.textContaining('Pick the fuel type'));
+    expect(
+      find.textContaining('Left out: 1 measurement without a fuel type.'),
+      findsOneWidget,
+    );
+    expectPlainWords(tester, screen: 'Insights');
+  });
+
+  testWidgets('Insights before any refuel: one calm empty state', (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchFresh(tester);
+    await h.setUpGlamour(tester);
+    await h.tap(tester, find.text('Insights'));
+
+    expect(find.text('Your insights start here'), findsOneWidget);
+    expect(find.text('Mileage trend'), findsNothing);
+  });
+
+  testWidgets('the share card shows the range and what it rests on, and '
+      'goes to WhatsApp first', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: today);
+    await h.acceptUnusual(tester);
+    await h.tap(tester, find.text('Home'));
+    await h.tap(tester, find.byTooltip('Share your mileage'));
+
+    // Very good accuracy: one number, its range right under it.
+    expect(find.text('32.1'), findsWidgets);
+    expect(find.text('Range 29.5–35.2 km/L'), findsOneWidget);
+    expect(find.text('Measured from 8.03 L of real fills'), findsOneWidget);
+    expect(accuracyScale('Accuracy: Very good, 8.0'), findsWidgets);
+    expect(find.text('₹3.29–3.93 per km'), findsOneWidget);
+    expect(find.text('Share on WhatsApp'), findsOneWidget);
+    expect(find.text('Share'), findsOneWidget);
+    expectPlainWords(tester, screen: 'Share card');
+  });
+
+  testWidgets('reminders set in Settings show on Home when due', (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: today);
+    await h.openSettings(tester);
+    await h.tap(tester, find.text('Service, insurance and PUC'));
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Service every').first,
+      '3000',
+    );
+    expect(
+      find.textContaining("You haven't logged a service yet"),
+      findsOneWidget,
+    );
+    await h.tap(tester, find.text('Save reminders'));
+    expect(find.text('service every 3,000 km'), findsOneWidget);
+
+    await tester.runAsync(
+      () => h.state.saveReminders(
+        ReminderSettings(
+          serviceEveryKm: 3000,
+          insuranceExpiry: DateTime(2026, 12, 4),
+        ),
+      ),
+    );
+    await h.tap(tester, find.byTooltip('Back'));
+
+    expect(find.text('Insurance'), findsOneWidget);
+    expect(find.textContaining('Expires in 10 days'), findsOneWidget);
+    // A service reminder can't count down yet; Home stays quiet about it.
+    expect(find.text('Service'), findsNothing);
+  });
+
+  testWidgets('Settings in plain words: bike, checkpoint habit, account', (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, cloud: FakeCloud());
+    await h.openSettings(tester);
+
+    expect(find.text('Hero Glamour'), findsOneWidget);
+    expect(find.textContaining('checkpoint at 1 bar'), findsOneWidget);
+    expect(find.text('Not signed in'), findsOneWidget);
+    expectPlainWords(tester, screen: 'Settings');
+
+    await h.tap(tester, find.text('How MeraBiKE works'));
+    expect(find.text('Checkpoints'), findsOneWidget);
+    expectPlainWords(tester, screen: 'How it works');
+  });
+
+  testWidgets('changing the checkpoint habit in Settings', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester);
+    await h.openSettings(tester);
+    await h.tap(tester, find.text('Hero Glamour'));
+    await h.tap(tester, find.text('I fill the tank full'));
+    await h.tap(tester, find.text('Save'));
+
+    expect(h.state.checkpointLevel, const AnchorLevel.full());
+    expect(h.state.bike!.model, 'Hero Glamour');
+    expect(find.textContaining('checkpoint at full tank'), findsOneWidget);
+  });
+
+  testWidgets('dark mode: chosen in Settings, kept, and back to the phone\'s '
+      'setting', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester);
+    await h.openSettings(tester);
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(app().themeMode, ThemeMode.system);
+
+    await h.tap(tester, find.text('Dark'));
+    expect(h.state.themeMode, ThemeMode.dark);
+    expect(app().themeMode, ThemeMode.dark);
+    expect(
+      Theme.of(tester.element(find.text('Settings'))).brightness,
+      Brightness.dark,
+    );
+
+    await h.tap(tester, find.text('Phone'));
+    expect(h.state.themeMode, ThemeMode.system);
+  });
+
+  testWidgets('every input on every form has a label', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, cloud: FakeCloud());
+    Future<void> back() => h.tap(tester, find.byTooltip('Back'));
+
+    await h.tap(tester, find.text('Log refuel').last);
+    await h.tap(tester, gaugeReading('1 bar'));
+    await h.tap(tester, find.text('Price, fuel type and date'));
+    expectAllLabelled(tester, screen: 'Log refuel');
+    await back();
+
+    await h.tap(tester, find.text('History'));
+    await h.tap(tester, find.byTooltip('More').first);
+    await h.tap(tester, find.text('Add a refuel I forgot'));
+    expectAllLabelled(tester, screen: 'Add a refuel I forgot');
+    await back();
+
+    await h.tap(tester, find.text('Log a service'));
+    expectAllLabelled(tester, screen: 'Log service');
+    await back();
+
+    await h.tap(tester, find.text('Garage'));
+    await h.tap(tester, find.byTooltip('Edit bike details'));
+    expectAllLabelled(tester, screen: 'Bike details');
+    await tester.tapAt(const Offset(20, 20)); // closes the sheet
+    await h.settle(tester);
+
+    await h.tap(tester, find.text('Engine oil'));
+    expectAllLabelled(tester, screen: 'Bike care');
+    await back();
+
+    await h.tap(tester, find.text('Home'));
+    await h.openSettings(tester);
+    await h.tap(tester, find.text('Hero Glamour'));
+    expectAllLabelled(tester, screen: 'My bike');
+    await back();
+
+    await h.tap(tester, find.text('Service, insurance and PUC'));
+    expectAllLabelled(tester, screen: 'Reminders');
+    await back();
+
+    await h.tap(tester, find.text('Advanced'));
+    expectAllLabelled(tester, screen: 'Advanced');
+    await back();
+
+    await h.tap(tester, find.text('Sign in'));
+    expectAllLabelled(tester, screen: 'Sign in');
+  });
+
+  testWidgets('a backup file can still be exported and imported', (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: today);
+    await h.openSettings(tester);
+    await h.tap(tester, find.text('Advanced'));
+    await h.tap(tester, find.text('Export'));
+
+    expect(h.bridge.saved.keys.single, startsWith('merabike-backup-'));
+    final file = h.bridge.saved.values.single;
+
+    await tester.runAsync(() => h.state.deleteEntry(h.state.log.last.id));
+    await h.settle(tester);
+    expect(h.state.log, hasLength(4));
+
+    h.bridge.fileToOpen = file;
+    await h.tap(tester, find.text('Import'));
+    await h.tap(tester, find.text('Replace'));
+    expect(h.state.log, hasLength(5));
+    expect(find.text('Backup imported'), findsOneWidget);
+  });
+}

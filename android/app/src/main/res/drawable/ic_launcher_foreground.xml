@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MeraBiKE's mark: a gauge, lime filled most of the way, needle at the
+     fill. 108dp adaptive-icon canvas; everything sits inside the 66dp safe
+     circle. Also the Android 12+ splash icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The whole dial: 270 degrees, open at the bottom. -->
+    <path
+        android:pathData="M37.03,72.97 A24,24 0 1,1 70.97,72.97"
+        android:strokeWidth="7"
+        android:strokeColor="#2C3236"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- The lime fill, 72% of the way round. -->
+    <path
+        android:pathData="M37.03,72.97 A24,24 0 1,1 74.66,43.78"
+        android:strokeWidth="7"
+        android:strokeColor="#C8F03C"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- The needle. -->
+    <path
+        android:pathData="M54,56 L68.63,47.35"
+        android:strokeWidth="4.5"
+        android:strokeColor="#F2F3EF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- The hub. -->
+    <path
+        android:pathData="M48.5,56 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z"
+        android:fillColor="#C8F03C" />
+    <path
+        android:pathData="M51.8,56 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z"
+        android:fillColor="#101315" />
+</vector>

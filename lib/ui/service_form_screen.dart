@@ -2,11 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'components.dart';
 import 'form_fields.dart';
 import 'format.dart';
+import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
 
 /// Log a service, or edit one when [editing] is set. A service ends the open
-/// chain without a result and starts a new estimate period.
+/// measurement without a result and starts a new estimate period. Bike care
+/// done at the service can be ticked off in the same step.
 class ServiceFormScreen extends StatefulWidget {
   const ServiceFormScreen({super.key, this.editing});
 
@@ -20,7 +24,9 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
   final _form = GlobalKey<FormState>();
   final _odometer = TextEditingController();
   final _note = TextEditingController();
+  final _done = <CareItem>{};
   late DateTime _date;
+  bool _prefilled = false;
 
   @override
   void initState() {
@@ -34,8 +40,10 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
     if (widget.editing == null && _odometer.text.isEmpty) {
-      _odometer.text = AppScope.of(context).lastOdometer?.toString() ?? '';
+      _odometer.text = AppScope.read(context).lastOdometer?.toString() ?? '';
     }
   }
 
@@ -51,6 +59,8 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
     final state = AppScope.of(context);
     final bike = state.bike!;
     final editing = widget.editing != null;
+    final theme = Theme.of(context);
+    final brand = Brand.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(editing ? 'Edit service' : 'Log service'),
@@ -58,7 +68,7 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
           if (editing)
             IconButton(
               tooltip: 'Delete service',
-              icon: const Icon(Icons.delete_outline),
+              icon: const Icon(Icons.delete_outline_rounded),
               onPressed: _delete,
             ),
         ],
@@ -66,15 +76,22 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
       body: Form(
         key: _form,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(
+            Space.screen,
+            Space.sm,
+            Space.screen,
+            Space.huge,
+          ),
           children: [
             if (!editing && state.analysis?.openChain != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  'This ends your open chain without a result. Results '
-                  'before and after a service are never averaged together.',
-                  style: Theme.of(context).textTheme.bodyMedium,
+                child: AttentionRow(
+                  icon: Icons.info_outline_rounded,
+                  title: 'This stops your current measurement',
+                  subtitle:
+                      'Without a result. Results from before and after a '
+                      'service are kept apart.',
                 ),
               ),
             NumberField(
@@ -97,7 +114,6 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
               decoration: const InputDecoration(
                 labelText: 'What was done',
                 hintText: 'Oil change, air filter, carburettor tuning…',
-                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),
@@ -107,11 +123,35 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
               text: date(context, _date),
               onTap: _pickDate,
             ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
+            if (!editing) ...[
+              const SizedBox(height: 20),
+              Text('Also done at this service', style: theme.textTheme.titleMedium),
+              Text(
+                'Ticked items restart their Bike care countdown.',
+                style: theme.textTheme.bodySmall?.copyWith(color: brand.muted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final item in CareItem.values)
+                    FilterChip(
+                      avatar: Icon(careIcon(item), size: 18),
+                      label: Text(careTitle(item)),
+                      selected: _done.contains(item),
+                      onSelected: (on) => setState(
+                        () => on ? _done.add(item) : _done.remove(item),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 28),
+            BrandButton(
+              icon: Icons.check_rounded,
+              label: editing ? 'Save changes' : 'Save service',
               onPressed: _save,
-              icon: const Icon(Icons.check),
-              label: Text(editing ? 'Save changes' : 'Save service'),
             ),
           ],
         ),
@@ -131,17 +171,29 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final state = AppScope.of(context);
+    final state = AppScope.read(context);
+    final odometer = parseWhole(_odometer.text)!;
     final service = ServiceEvent(
       id: widget.editing?.id ?? 'new',
       date: _date,
-      odometer: parseWhole(_odometer.text)!,
+      odometer: odometer,
       note: _note.text.trim(),
     );
     if (widget.editing != null) {
       await state.updateEntry(service);
     } else {
       await state.addService(service);
+      for (final item in _done) {
+        await state.saveCare(
+          CareRecord(
+            id: 'new',
+            item: item,
+            date: _date,
+            odometer: odometer,
+            note: 'At the service',
+          ),
+        );
+      }
     }
     if (mounted) Navigator.pop(context);
   }
@@ -150,11 +202,12 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
     final go = await confirm(
       context,
       title: 'Delete this service?',
-      message: 'The chains around it are recalculated as if it never happened.',
+      message:
+          'Your measurements are worked out again as if it never happened.',
       action: 'Delete',
     );
     if (!go || !mounted) return;
-    await AppScope.of(context).deleteEntry(widget.editing!.id);
+    await AppScope.read(context).deleteEntry(widget.editing!.id);
     if (mounted) Navigator.pop(context);
   }
 }
