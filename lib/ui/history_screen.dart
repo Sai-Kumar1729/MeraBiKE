@@ -89,7 +89,7 @@ class HistoryScreen extends StatelessWidget {
               title: 'No refuels yet',
               body:
                   'Every refuel you log appears here, grouped into '
-                  'measurements from checkpoint to checkpoint.',
+                  'measurements. Tap one to change or delete it.',
             ),
           ),
         for (final (i, block) in blocks.indexed)
@@ -245,9 +245,16 @@ class _UnusualPanel extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  high
-                      ? 'Higher than usual for a ${state.bike!.model}.'
-                      : 'Lower than usual for a ${state.bike!.model}.',
+                  switch ((chain.flagBasis, high)) {
+                    (FlagBasis.ownMileage, true) =>
+                      'Much higher than your bike usually does.',
+                    (FlagBasis.ownMileage, false) =>
+                      'Much lower than your bike usually does.',
+                    (_, true) =>
+                      'Higher than usual for a ${state.bike!.model}.',
+                    (_, false) =>
+                      'Lower than usual for a ${state.bike!.model}.',
+                  },
                   style: TextStyle(
                     color: brand.caution,
                     fontWeight: FontWeight.w600,
@@ -378,9 +385,16 @@ class _RefuelTile extends StatelessWidget {
     subtitle: Text(
       [
         date(context, refuel.date),
-        if (refuel.isAnchor) 'checkpoint',
+        ?gaugeReadingLabel(refuel),
         if (refuel.odometer != null) km(refuel.odometer!),
       ].join(' · '),
+    ),
+    // A visible pencil: riders didn't find that a tap edits (Dec 2026).
+    trailing: Icon(
+      Icons.edit_outlined,
+      size: 20,
+      semanticLabel: 'Edit',
+      color: Brand.of(context).muted,
     ),
     onTap: () => Navigator.push(
       context,
@@ -405,14 +419,13 @@ class _LooseCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Before a checkpoint',
+            'Not in a measurement',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(
-            'Counted in your spend; mileage starts at a checkpoint.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Brand.of(context).muted,
-            ),
+            'Counted in your spend.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Brand.of(context).muted),
           ),
           for (final refuel in refuels.reversed) _RefuelTile(refuel: refuel),
         ],
@@ -432,20 +445,20 @@ class _ServiceTile extends StatelessWidget {
     child: SurfaceCard(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
-      leading: Icon(Icons.build_rounded, color: Brand.of(context).accent),
-      title: Text('Service at ${km(service.odometer)}'),
-      subtitle: Text(
-        [
-          date(context, service.date),
-          if (service.note.isNotEmpty) service.note,
-        ].join(' · '),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => ServiceFormScreen(editing: service),
+        leading: Icon(Icons.build_rounded, color: Brand.of(context).accent),
+        title: Text('Service at ${km(service.odometer)}'),
+        subtitle: Text(
+          [
+            date(context, service.date),
+            if (service.note.isNotEmpty) service.note,
+          ].join(' · '),
         ),
-      ),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ServiceFormScreen(editing: service),
+          ),
+        ),
       ),
     ),
   );

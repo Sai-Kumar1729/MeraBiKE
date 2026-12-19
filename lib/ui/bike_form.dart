@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'bike_art.dart';
+import 'bike_picker_screen.dart';
 import 'components.dart';
 import 'form_fields.dart';
+import 'theme/tokens.dart';
 
 /// "Which bike, how many bars, when do you refuel": three answers a rider
 /// knows without thinking. Used at first run and in Settings.
@@ -25,7 +28,7 @@ class BikeForm extends StatefulWidget {
 /// mistakes get flagged.
 const _otherBikeKmplMin = 25.0;
 const _otherBikeKmplMax = 90.0;
-const _other = '__other__';
+const _other = unlistedBike;
 
 class _BikeFormState extends State<BikeForm> {
   final _form = GlobalKey<FormState>();
@@ -71,6 +74,15 @@ class _BikeFormState extends State<BikeForm> {
     }
   });
 
+  Future<void> _choose(List<BikeModel> catalog) async {
+    final choice = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => BikePickerScreen(catalog: catalog, selected: _choice),
+      ),
+    );
+    if (choice != null && mounted) _pick(choice, catalog);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -92,23 +104,47 @@ class _BikeFormState extends State<BikeForm> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
           question('Which bike do you ride?'),
-          DropdownButtonFormField<String>(
-            initialValue: _choice,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Bike model',
-            ),
-            items: [
-              for (final m in state.catalog)
-                DropdownMenuItem(value: m.model, child: Text(m.model)),
-              const DropdownMenuItem(
-                value: _other,
-                child: Text("My bike isn't listed"),
+          // A full-screen picker: the list is too long for a menu.
+          FormField<String>(
+            validator: (_) => _choice == null ? 'Pick your bike' : null,
+            builder: (field) => InkWell(
+              key: const Key('bike-model'),
+              borderRadius: BorderRadius.circular(Radii.input),
+              onTap: () async {
+                await _choose(state.catalog);
+                field.didChange(_choice);
+              },
+              child: InputDecorator(
+                isEmpty: _choice == null,
+                decoration: InputDecoration(
+                  labelText: 'Bike model',
+                  errorText: field.errorText,
+                  suffixIcon: const Icon(Icons.expand_more),
+                ),
+                child: Text(
+                  _choice == _other ? "My bike isn't listed" : _choice ?? '',
+                ),
               ),
-            ],
-            validator: (value) => value == null ? 'Pick your bike' : null,
-            onChanged: (value) => _pick(value, state.catalog),
+            ),
           ),
+          if (_choice != null) ...[
+            const SizedBox(height: 14),
+            Center(
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.state),
+                child: BikeBadge(
+                  key: ValueKey(_choice),
+                  look:
+                      state.catalog
+                          .where((m) => m.model == _choice)
+                          .firstOrNull
+                          ?.look ??
+                      BikeLook.plain,
+                  width: 220,
+                ),
+              ),
+            ),
+          ],
           if (_choice == _other) ...[
             const SizedBox(height: 12),
             TextFormField(
@@ -116,7 +152,7 @@ class _BikeFormState extends State<BikeForm> {
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Bike name',
-                hintText: 'For example, Bajaj Pulsar 150',
+                hintText: 'For example, Royal Enfield Hunter 350',
               ),
               validator: (value) => (value ?? '').trim().isEmpty
                   ? 'Type your bike\'s name'
@@ -137,13 +173,15 @@ class _BikeFormState extends State<BikeForm> {
           ),
           question(
             'When do you usually refuel?',
-            'Pick what you already do. That moment becomes your checkpoint.',
+            'Pick what you already do. Any other time works too.',
           ),
           Wrap(
             spacing: 8,
             runSpacing: 4,
             children: [
               for (final level in [
+                // Riding until the last bar goes (owner, Dec 2026).
+                const AnchorLevel.bars(0),
                 const AnchorLevel.bars(1),
                 if (_bars >= 4) const AnchorLevel.bars(2),
                 const AnchorLevel.full(),
@@ -151,6 +189,8 @@ class _BikeFormState extends State<BikeForm> {
                 ChoiceChip(
                   label: Text(switch (level.kind) {
                     AnchorKind.full => 'I fill the tank full',
+                    AnchorKind.prefill when level.bars == 0 =>
+                      'When the last bar goes',
                     AnchorKind.prefill =>
                       'When it drops to ${level.bars} bar'
                           '${level.bars == 1 ? '' : 's'}',
@@ -170,7 +210,8 @@ class _BikeFormState extends State<BikeForm> {
               unit: 'litres',
               decimal: true,
               helper:
-                  'From your owner\'s manual. Used for the range-left guess.',
+                  'From your owner\'s manual. It keeps your mileage '
+                  'accurate.',
               validator: (text) => (parseDecimal(text ?? '') ?? 0) > 0
                   ? null
                   : 'Enter the tank size',

@@ -137,9 +137,8 @@ class SectionHeader extends StatelessWidget {
         Expanded(
           child: Text(
             title,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontSize: 20,
-            ),
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontSize: 20),
           ),
         ),
         if (action != null)
@@ -337,10 +336,7 @@ class AttentionRow extends StatelessWidget {
             ),
             ?trailing,
             if (trailing == null && onTap != null)
-              Icon(
-                Icons.chevron_right_rounded,
-                color: Brand.of(context).muted,
-              ),
+              Icon(Icons.chevron_right_rounded, color: Brand.of(context).muted),
           ],
         ),
       ),
@@ -409,9 +405,8 @@ class BrandButton extends StatelessWidget {
       disabledBackgroundColor: Palette.lime.withValues(alpha: 0.5),
       disabledForegroundColor: Palette.onLime.withValues(alpha: 0.6),
       minimumSize: const Size.fromHeight(56),
-      textStyle: Theme.of(
-        context,
-      ).textTheme.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+      textStyle: Theme.of(context).textTheme.labelLarge
+          ?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
     ),
     onPressed: busy || onPressed == null
         ? null
@@ -430,7 +425,10 @@ class BrandButton extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 10)],
+              if (icon != null) ...[
+                Icon(icon, size: 22),
+                const SizedBox(width: 10),
+              ],
               Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
             ],
           ),
@@ -539,7 +537,11 @@ class CountUpText extends StatelessWidget {
       tween: Tween(begin: 0, end: 1),
       duration: total,
       builder: (context, t, _) {
-        final eased = Interval(start, 1, curve: Curves.easeOutCubic).transform(t);
+        final eased = Interval(
+          start,
+          1,
+          curve: Curves.easeOutCubic,
+        ).transform(t);
         return Text(text(eased), style: style);
       },
     );

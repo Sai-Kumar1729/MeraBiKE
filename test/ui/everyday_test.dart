@@ -5,13 +5,14 @@ import 'package:mera_bike/engine/engine.dart';
 import 'harness.dart';
 
 void main() {
-  testWidgets('the whole journey: a checkpoint, a top-up, then the mileage '
+  testWidgets('the whole journey: a reading, a top-up, then the mileage '
       'reveal', (tester) async {
     final h = AppHarness();
     await h.launchFresh(tester);
     await h.setUpGlamour(tester);
 
-    // 1. The first checkpoint. A new rider types the price once.
+    // 1. The first odometer + gauge reading. A new rider types the price
+    // once.
     await h.logRefuel(
       tester,
       amount: '200',
@@ -19,7 +20,7 @@ void main() {
       odometer: 12000,
       price: 106,
     );
-    expect(find.text('Checkpoint saved. Measuring from here!'), findsOneWidget);
+    expect(find.text('Saved. Measuring starts here!'), findsOneWidget);
     expect(find.text('Measuring…'), findsOneWidget);
     expect(find.text('1.9 L'), findsOneWidget);
 
@@ -32,21 +33,20 @@ void main() {
     // 3. Back at 1 bar: 220 km on ₹500 at ₹106/L.
     await h.logRefuel(tester, amount: '150', gauge: '1 bar', odometer: 12220);
     expect(find.text("Your bike's real mileage"), findsOneWidget);
-    // 4.7 L measured is "good", not yet "very good": the range is the
-    // headline, the middle figure only in "how it was worked out".
+    // ±15%: "good", not yet "very good". The range is the headline, and no
+    // middle figure or maths is shown.
     expect(find.text('40.6–54.9'), findsOneWidget);
     expect(find.text('Your real mileage is in this range'), findsOneWidget);
-    expect(find.text('46.6'), findsOneWidget);
-    expect(find.text('km/L, middle'), findsOneWidget);
-    expect(accuracyScale('Accuracy: Good, 4.7'), findsOneWidget);
+    expect(find.text('46.6'), findsNothing);
+    expect(find.textContaining('÷'), findsNothing);
+    expect(accuracyScale('Accuracy: Good'), findsOneWidget);
     expect(
-      find.text(
-        'Keep logging: about 3.3 L more fuel to a checkpoint gives one '
-        'exact number.',
-      ),
+      find.text('Keep logging: a few more refuels give one exact number.'),
       findsOneWidget,
     );
-    expect(find.text('220 km'), findsOneWidget);
+    // This measurement on its own, below.
+    expect(find.text('40.6–54.9 km/L'), findsOneWidget);
+    expect(find.textContaining('220 km ridden'), findsOneWidget);
     expect(find.text('₹1.93–2.61 per km'), findsOneWidget);
     expectPlainWords(tester, screen: 'Mileage reveal');
 
@@ -57,8 +57,8 @@ void main() {
       find.text('Your real mileage is in this range · Accuracy: Good'),
       findsOneWidget,
     );
-    expect(find.textContaining('Keep logging: about 3.3 L'), findsOneWidget);
-    // The closing checkpoint's fill starts the next measurement.
+    expect(find.textContaining('Keep logging: a few more'), findsOneWidget);
+    // The closing refuel's fill starts the next measurement.
     expect(find.text('Next measurement: 1.4 L so far'), findsOneWidget);
     expectPlainWords(tester, screen: 'Home with a result');
   });
@@ -81,51 +81,66 @@ void main() {
     // 150 + 350 = ₹500 again, over 240 km: 50.9 km/L.
     await h.logRefuel(tester, amount: '350');
     await h.logRefuel(tester, amount: '200', gauge: '1 bar', odometer: 12460);
-    expect(find.text('New measurement'), findsOneWidget);
-    expect(find.text('50.9'), findsOneWidget);
-    // The middles differ by 4.2 km/L, but the ranges (40.6–54.9 and
-    // 44.2–59.9) overlap: no claim that it got better.
+    expect(find.text('Your mileage now'), findsOneWidget);
+    // The headline is everything since the service: 460 km on 9.43 L,
+    // ±7.5%, so one number.
+    expect(find.text('48.8'), findsOneWidget);
+    // This measurement: 240 km, 44.2–59.9. Its middle is 4.2 km/L above the
+    // first's, but the ranges overlap: no claim that it got better.
+    expect(find.text('44.2–59.9 km/L'), findsOneWidget);
     expect(find.text('In the same range as last time'), findsOneWidget);
     expect(find.textContaining('better than last time'), findsNothing);
   });
 
-  testWidgets('the gauge decides whether a refuel is a checkpoint', (
-    tester,
-  ) async {
+  testWidgets('the odometer is always there; with a gauge reading it '
+      'completes the measurement', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester);
     await h.tap(tester, find.text('Log refuel').last);
 
-    expect(find.text('Odometer'), findsNothing);
-    expect(find.text('Add odometer reading'), findsOneWidget);
-    // "Optional" never stands alone: it says when the reading is needed.
-    expect(
-      find.text(
-        'Needed only at your checkpoint (1 bar): the km between two '
-        'checkpoints is what counts.',
-      ),
-      findsOneWidget,
-    );
-
-    await h.tap(tester, gaugeReading('1 bar'));
-    expect(
-      find.text(
-        'Checkpoint: this completes your measurement and shows your mileage.',
-      ),
-      findsOneWidget,
-    );
+    // Never hidden, never required (owner, Dec 2026).
     expect(find.text('Odometer'), findsOneWidget);
-    expectPlainWords(tester, screen: 'Log refuel at a checkpoint');
+    expect(find.text('Add odometer reading'), findsNothing);
+    expect(
+      find.text(
+        "Shows your last reading: change it to today's whenever you "
+        'can.',
+      ),
+      findsOneWidget,
+    );
 
+    // At the rider's usual level, "just dropped" is ticked for them.
+    await h.tap(tester, gaugeReading('1 bar'));
+    CheckboxListTile tick() =>
+        tester.widget(find.byKey(const ValueKey('just-dropped')));
+    expect(tick().value, isTrue);
+    expect(find.text('Just dropped to 1 bar'), findsOneWidget);
+    // The odometer still shows the last reading: nothing to complete yet.
+    expect(find.textContaining('completes your measurement'), findsNothing);
+
+    await h.enter(tester, 'Odometer', '83400');
+    expect(
+      find.text('This completes your measurement: your mileage comes next.'),
+      findsOneWidget,
+    );
+    expectPlainWords(tester, screen: 'Log refuel with a reading');
+
+    // Any level completes it; away from the usual level it isn't ticked.
     await h.tap(tester, gaugeReading('2 bars'));
-    expect(find.textContaining('Checkpoint:'), findsNothing);
-    expect(find.text('Odometer'), findsNothing);
+    expect(tick().value, isFalse);
+    expect(find.textContaining('completes your measurement'), findsOneWidget);
 
-    await h.tap(tester, gaugeReading('Filled to full'));
-    expect(find.textContaining('Checkpoint:'), findsNothing);
+    await h.tap(tester, gaugeReading('Ran out'));
+    expect(find.byKey(const ValueKey('just-dropped')), findsNothing);
+    expect(find.textContaining('completes your measurement'), findsOneWidget);
+
+    await h.tap(tester, gaugeReading("Didn't look"));
+    expect(find.textContaining('completes your measurement'), findsNothing);
   });
 
-  testWidgets('a checkpoint needs a fresh odometer reading', (tester) async {
+  testWidgets('an odometer left at the last reading is saved as not read', (
+    tester,
+  ) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester);
     await h.tap(tester, find.text('Log refuel').last);
@@ -134,8 +149,24 @@ void main() {
     expect(find.widgetWithText(TextField, '83336'), findsOneWidget);
     await h.tap(tester, find.text('Save refuel'));
 
-    expect(find.textContaining('Update the odometer'), findsOneWidget);
-    expect(h.state.log, hasLength(5), reason: 'nothing saved');
+    expect(find.text('Refuel saved'), findsOneWidget);
+    final saved = h.state.log.last as RefuelEntry;
+    expect(saved.odometer, isNull);
+    expect(saved.gaugeBars, 1);
+    expect(saved.justDropped, isTrue);
+    expect(saved.isAnchor, isFalse);
+  });
+
+  testWidgets('a different level completes a measurement too', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester);
+    // The Glamour's gauge has 7 bars of 10/7 L. 83308 at 1 bar (1.43 L) +
+    // 1.38 L logged; now 3 bars (2.5 bars' worth, 3.57 L) at 83380: too
+    // little burned to say, so it ends without a result.
+    await h.logRefuel(tester, amount: '100', gauge: '3 bars', odometer: 83380);
+    final chain = h.state.analysis!.chains[1];
+    expect(chain.end?.id, h.state.log.last.id);
+    expect(chain.endReading!.litres, closeTo(2.5 * 10 / 7, 1e-9));
   });
 
   testWidgets('fuel type starts at the last one used and is saved', (
@@ -161,7 +192,8 @@ void main() {
   testWidgets('Home mid-measurement: progress and one quiet line about the '
       'unusual result', (tester) async {
     final h = AppHarness();
-    await h.launchWithOwnerData(tester);
+    // Mid-month: no monthly report on offer.
+    await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
 
     expect(find.text('Measuring…'), findsOneWidget);
     expect(find.text('2.4 L'), findsOneWidget);
@@ -172,10 +204,10 @@ void main() {
   testWidgets('an unusual measurement asks plain questions by direction; '
       'keeping it gives the result', (tester) async {
     final h = AppHarness();
-    await h.launchWithOwnerData(tester);
+    await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
     await h.tap(tester, find.text('One measurement looks unusual'));
 
-    // 32.1 km/L is below the placeholder Glamour range (40–65).
+    // 32.1 km/L is below the Glamour's expected range (39–75).
     expect(find.text('Unusual'), findsOneWidget);
     expect(find.text('Lower than usual for a Hero Glamour.'), findsOneWidget);
     expect(find.text('Logged a fill twice or a wrong amount?'), findsOneWidget);
@@ -193,18 +225,21 @@ void main() {
       find.text('Range 29.5–35.2 km/L · Accuracy: Very good'),
       findsOneWidget,
     );
-    expect(find.text('₹3.29–3.93'), findsOneWidget);
+    // Money lives in Insights, not on Home (no repeats).
+    expect(find.text('₹3.29–3.93'), findsNothing);
+    expect(find.text('This month'), findsNothing);
     expect(find.text('One measurement looks unusual'), findsNothing);
   });
 
-  testWidgets('History lists every refuel once, checkpoints marked', (
-    tester,
-  ) async {
+  testWidgets('History lists every refuel once, readings marked, each '
+      'with an edit pencil', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester);
     await h.tap(tester, find.text('History'));
 
     expect(find.byIcon(Icons.flag_rounded), findsNWidgets(2));
+    expect(find.byIcon(Icons.edit_outlined), findsNWidgets(5));
+    expect(find.textContaining('1 bar, just dropped'), findsNWidgets(2));
     expect(find.textContaining('₹416'), findsOneWidget);
     expect(find.textContaining('₹116'), findsNWidgets(2));
   });
@@ -218,12 +253,11 @@ void main() {
     await h.logRefuel(tester, amount: '100', gauge: '1 bar', odometer: 83415);
     expect(find.text("Your bike's real mileage"), findsOneWidget);
     expect(find.text('34.7–64.0'), findsOneWidget);
-    expect(find.text('45.0'), findsOneWidget);
     expect(find.textContaining('last time'), findsNothing);
     expect(accuracyScale('Accuracy: Rough'), findsOneWidget);
   });
 
-  testWidgets('fixing an old checkpoint after changing the refuel habit keeps '
+  testWidgets('fixing an old refuel after changing the refuel habit keeps '
       'its measurement', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester);
@@ -233,13 +267,13 @@ void main() {
     );
     await h.tap(tester, find.text('History'));
     await h.tap(tester, find.textContaining('83,050 km'));
-    expect(find.textContaining('Checkpoint:'), findsOneWidget);
     await h.enter(tester, 'Amount paid', '120');
     await h.tap(tester, find.text('Save changes'));
 
     final first = h.state.log.first as RefuelEntry;
     expect(first.amount, 120);
     expect(first.isAnchor, isTrue);
+    expect(first.justDropped, isTrue, reason: 'kept, though not the habit now');
     expect(h.state.analysis!.chains.first.kmpl, isNotNull);
   });
 }

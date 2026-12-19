@@ -7,6 +7,7 @@ import '../engine/engine.dart';
 import 'charts.dart';
 import 'components.dart';
 import 'format.dart';
+import 'rankings_screen.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
@@ -54,6 +55,19 @@ class InsightsScreen extends StatelessWidget {
           SectionHeader('Fuel comparison'),
           _GradeCard(comparison: state.gradeComparison),
         ],
+        if (state.rankingsReady) ...[
+          SectionHeader('Other riders'),
+          AttentionRow(
+            icon: Icons.leaderboard_outlined,
+            tone: Tone.positive,
+            title: 'Bike rankings',
+            subtitle: 'Which bikes give the best real mileage.',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const RankingsScreen()),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -76,10 +90,8 @@ class _Card extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             note!,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Brand.of(context).muted,
-              height: 1.4,
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Brand.of(context).muted, height: 1.4),
           ),
         ],
       ],
@@ -111,29 +123,15 @@ class _MoneyCard extends StatelessWidget {
           );
     return _Card(
       children: [
-        const Eyebrow('Fuel money'),
+        const Eyebrow('Cost of riding'),
         const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _Figure(
-                label: 'Spent on fuel, last 30 days',
-                value: rupeesWhole(spend),
-                caption: 'About ${rupees((spend / 30).roundToDouble())} a day',
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _Figure(
-                label: 'Fuel cost per km',
-                value: cost == null ? '–' : costRange(cost),
-                caption: cost == null
-                    ? 'Appears with your first result'
-                    : 'Your current range, at ${rupees(cost.pricePerLitre)}/L',
-              ),
-            ),
-          ],
+        // Spend lives in "Spend by month" below: one place per figure.
+        _Figure(
+          label: 'Fuel cost per km',
+          value: cost == null ? '–' : costRange(cost),
+          caption: cost == null
+              ? 'Appears with your first result'
+              : 'Your current range, at ${rupees(cost.pricePerLitre)}/L',
         ),
         if (average != null) ...[
           const SizedBox(height: 16),
@@ -185,8 +183,9 @@ class _MoneyCard extends StatelessWidget {
                   child: Text(
                     'What if every ride went like your best measurement '
                     '(${chainMileage(whatIf.best)}, '
-                    '${chainSpan(context, whatIf.best)})? These 30 days would '
-                    'have cost at least ${rupeesWhole(whatIf.atLeast)} less. '
+                    '${chainSpan(context, whatIf.best)})? Your last 30 days '
+                    'of fuel would have cost at least '
+                    '${rupeesWhole(whatIf.atLeast)} less. '
                     'Correct tyre pressure, a lubed drive chain and gentle '
                     'starts help.',
                     style: TextStyle(color: brand.onLimeTint, height: 1.4),
@@ -241,9 +240,7 @@ class _MonthsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final byKey = {
-      for (final m in state.spendByMonth) (m.year, m.month): m,
-    };
+    final byKey = {for (final m in state.spendByMonth) (m.year, m.month): m};
     final today = state.today;
     final months = [
       for (var back = 5; back >= 0; back--)
@@ -259,10 +256,7 @@ class _MonthsCard extends StatelessWidget {
         MonthColumns(
           months: [
             for (final d in shown)
-              (
-                _shortMonth(d.month),
-                byKey[(d.year, d.month)]?.rupees ?? 0.0,
-              ),
+              (_shortMonth(d.month), byKey[(d.year, d.month)]?.rupees ?? 0.0),
           ],
         ),
         const SizedBox(height: 8),
@@ -427,10 +421,7 @@ class _GradeCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            _verdict(rows),
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
+          Text(_verdict(rows), style: Theme.of(context).textTheme.titleSmall),
         ],
       ],
     );

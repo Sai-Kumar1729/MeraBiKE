@@ -78,7 +78,8 @@ class _MissedRefuelScreenState extends State<MissedRefuelScreen> {
               padding: EdgeInsets.all(16),
               child: Text(
                 'Nothing to add to yet. A forgotten refuel only matters '
-                'inside a measurement, which starts at a checkpoint.',
+                'inside a measurement, which starts once a refuel has the '
+                'odometer and gauge.',
               ),
             )
           : Form(

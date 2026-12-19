@@ -10,6 +10,7 @@ import 'format.dart';
 import 'how_it_works.dart';
 import 'sign_in_screen.dart';
 import 'theme/app_theme.dart';
+import 'sharing_screen.dart';
 import 'theme/tokens.dart';
 import 'tour_screen.dart';
 
@@ -49,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
                   leading: const Icon(Icons.two_wheeler_rounded),
                   title: Text(bike.model),
                   subtitle: Text(
-                    '${bike.gaugeBars}-bar gauge · checkpoint at '
+                    '${bike.gaugeBars}-bar gauge · usually refuel at '
                     '${levelLabel(state.checkpointLevel).toLowerCase()} · '
                     '${_plain(bike.tankLitres)} L tank',
                   ),
@@ -137,14 +138,25 @@ class SettingsScreen extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => open(const _AdvancedScreen()),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.privacy_tip_outlined),
-                  title: const Text('Privacy'),
-                  subtitle: const Text(
-                    'No ads, no tracking, no location. Your data stays on '
-                    'this phone unless you sign in.',
+                // Builds with a cloud: the rider's sharing choices. Without
+                // one, nothing can leave the phone but a sign-in copy.
+                if (state.sharingAvailable)
+                  ListTile(
+                    leading: const Icon(Icons.privacy_tip_outlined),
+                    title: const Text('Sharing and privacy'),
+                    subtitle: Text(_sharingSummary(state)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => open(const SharingScreen()),
+                  )
+                else
+                  const ListTile(
+                    leading: Icon(Icons.privacy_tip_outlined),
+                    title: Text('Privacy'),
+                    subtitle: Text(
+                      'No ads, no tracking, no location. Your data stays on '
+                      'this phone.',
+                    ),
                   ),
-                ),
                 ListTile(
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('About and licences'),
@@ -161,6 +173,14 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
   }
+
+  String _sharingSummary(AppState state) =>
+      switch ((state.sharesResults, state.sharesUsage)) {
+        (true, true) => 'Sharing your mileage and app usage',
+        (true, false) => 'Sharing your mileage for the rankings',
+        (false, true) => 'Sharing app usage stats',
+        (false, false) => 'No ads, no location. Nothing shared.',
+      };
 
   String _reminderSummary(ReminderSettings r) {
     final parts = [
@@ -544,7 +564,8 @@ class _AdvancedScreenState extends State<_AdvancedScreen> {
             unit: 'litres',
             decimal: true,
             helper:
-                'How far off one gauge reading can be. Bigger means wider, '
+                'How far off a gauge reading taken just as a bar drops can be. '
+                'Bigger means wider, '
                 'safer ranges. Default 0.5.',
             validator: (text) {
               final value = parseDecimal(text ?? '');

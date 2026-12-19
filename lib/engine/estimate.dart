@@ -18,12 +18,14 @@ class OverallEstimate {
   /// The accepted chains behind this estimate.
   final List<Chain> chains;
   final int distanceKm;
+
+  /// Fuel burned, summed over the chains.
   final double litres;
 
-  /// Combined U. Back-to-back chains share their middle anchors, so those
-  /// errors cancel: each unbroken run of chains has only its first and last
-  /// readings left, worth one chain U (√2 × the per-reading U). Independent
-  /// runs combine as √ΣU².
+  /// Combined U. Back-to-back chains share their middle readings, so those
+  /// levels and their errors cancel: each unbroken run of chains keeps only
+  /// its first start and last end reading, √(U_first² + U_last²).
+  /// Independent runs combine as √ΣU².
   final double uncertaintyLitres;
 
   double get kmpl => distanceKm / litres;
@@ -34,7 +36,10 @@ class OverallEstimate {
     uncertaintyLitres: uncertaintyLitres,
   );
 
-  Confidence get confidence => Confidence.forLitres(litres);
+  /// Half-width ÷ estimate; null when the range has no top.
+  double? get spread => relativeSpread(litres, uncertaintyLitres);
+
+  Confidence get confidence => Confidence.forSpread(spread);
 }
 
 /// The estimate over the accepted chains in [chains]; null if there are none.
@@ -47,16 +52,23 @@ OverallEstimate? overallEstimate(List<Chain> chains) {
   var distance = 0;
   var litres = 0.0;
   var uSquaredSum = 0.0;
+  double? runStartU;
+  double? runEndU;
   Chain? previous;
   for (final chain in accepted) {
     distance += chain.distanceKm!;
     litres += chain.litres;
     final continuesRun = previous != null && previous.end?.id == chain.start.id;
     if (!continuesRun) {
-      uSquaredSum += chain.uncertaintyLitres * chain.uncertaintyLitres;
+      if (runStartU != null) {
+        uSquaredSum += runStartU * runStartU + runEndU! * runEndU;
+      }
+      runStartU = chain.startReading.uncertaintyLitres;
     }
+    runEndU = chain.endReading!.uncertaintyLitres;
     previous = chain;
   }
+  uSquaredSum += runStartU! * runStartU + runEndU! * runEndU;
   return OverallEstimate(
     chains: List.unmodifiable(accepted),
     distanceKm: distance,

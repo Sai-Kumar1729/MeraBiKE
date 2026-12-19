@@ -11,11 +11,11 @@ import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
 /// The payoff for the habit, shown only when a refuel completes a
-/// measurement the engine accepts. A lime ring closes around the result as
-/// it counts up: the range, in the colour of its accuracy, or one number
-/// once it rests on more than 8 L. Then how sure it is, how it was worked
-/// out, what it costs, and how it compares. With animations off, all of it
-/// is there at once.
+/// measurement the engine accepts. A ring closes around the rider's overall
+/// mileage since the last service as it counts up: the range, in the colour
+/// of its accuracy, or one number once it is Very good (owner, Dec 2026).
+/// Then how sure it is, this measurement's own range, what a km costs, and
+/// how it compares. With animations off, all of it is there at once.
 class CelebrationScreen extends StatefulWidget {
   const CelebrationScreen({
     super.key,
@@ -82,12 +82,14 @@ class _CelebrationScreenState extends State<CelebrationScreen>
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final result = widget.result;
-    final value = result.kmpl!;
-    final band = result.band!;
-    final single = isSingleFigure(result.confidence);
+    // The headline: everything since the last service, this result included.
+    final overall = state.analysis?.current;
+    final value = overall?.kmpl ?? result.kmpl!;
+    final band = overall?.band ?? result.band!;
+    final confidence = overall?.confidence ?? result.confidence;
+    final single = isSingleFigure(confidence);
     final price = state.lastPricePerLitre;
     final previous = widget.previous;
-    final overall = state.analysis?.current;
     final ring = _phase(0, 0.6);
     final count = _phase(0.08, 0.62);
     final details = _phase(0.55, 0.85);
@@ -107,7 +109,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                 center: const Alignment(0, -0.45),
                 radius: 0.9,
                 colors: [
-                  accuracyColor(result.confidence).withValues(alpha: 0.16),
+                  accuracyColor(confidence).withValues(alpha: 0.16),
                   Palette.clusterBottom.withValues(alpha: 0),
                 ],
               ),
@@ -122,7 +124,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                         Text(
                           previous == null
                               ? "Your bike's real mileage"
-                              : 'New measurement',
+                              : 'Your mileage now',
                           textAlign: TextAlign.center,
                           style: eyebrowStyle(Palette.lime)
                               .copyWith(fontSize: 13),
@@ -135,7 +137,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                               painter: RingPainter(
                                 value: ring.value,
                                 stroke: 10,
-                                color: accuracyColor(result.confidence),
+                                color: accuracyColor(confidence),
                               ),
                               child: SizedBox.square(
                                 dimension: 236,
@@ -158,9 +160,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                                           style: figureStyle(
                                             single ? 76 : 60,
                                             weight: FontWeight.w700,
-                                            color: accuracyColor(
-                                              result.confidence,
-                                            ),
+                                            color: accuracyColor(confidence),
                                             height: 1,
                                             letterSpacing: single ? -1.5 : -1,
                                           ),
@@ -200,9 +200,21 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                               ),
                               const SizedBox(height: 16),
                               AccuracyScale(
-                                litres: result.litres,
+                                spread: overall?.spread ?? result.spread,
                                 animate: false,
                               ),
+                              if (!single) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  singleFigureNote(confidence),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Palette.clusterMuted,
+                                    fontSize: 13.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -212,18 +224,7 @@ class _CelebrationScreenState extends State<CelebrationScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (overall != null) ...[
-                                _OverallNote(
-                                  overall: overall,
-                                  // Only this result counts so far: no need
-                                  // to repeat its range.
-                                  alone:
-                                      (overall.litres - result.litres).abs() <
-                                      1e-9,
-                                ),
-                                const SizedBox(height: 12),
-                              ],
-                              _HowCard(result: result),
+                              _ThisMeasurement(result: result),
                               const SizedBox(height: 12),
                               Wrap(
                                 alignment: WrapAlignment.center,
@@ -290,100 +291,41 @@ class _CelebrationScreenState extends State<CelebrationScreen>
   }
 }
 
-/// "How it was worked out": distance ÷ fuel, in the rider's words.
-class _HowCard extends StatelessWidget {
-  const _HowCard({required this.result});
+/// This measurement on its own: its range, when, and how far. No maths
+/// (owner, Dec 2026).
+class _ThisMeasurement extends StatelessWidget {
+  const _ThisMeasurement({required this.result});
 
   final Chain result;
 
   @override
-  Widget build(BuildContext context) {
-    final fills = result.countedFills.length;
-    final single = isSingleFigure(result.confidence);
-    final muted = const TextStyle(color: Palette.clusterMuted, fontSize: 13);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(
-        color: Palette.clusterTop,
-        borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: Palette.clusterTrack),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Eyebrow('How it was worked out', color: Palette.clusterMuted),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _HowFigure(
-                  value: km(result.distanceKm!),
-                  label: 'ridden',
-                ),
-              ),
-              Text('÷', style: figureStyle(24, color: Palette.clusterMuted)),
-              Expanded(
-                child: _HowFigure(
-                  value: '${result.litres.toStringAsFixed(2)} L',
-                  label: 'fuel used',
-                ),
-              ),
-              Text('=', style: figureStyle(24, color: Palette.clusterMuted)),
-              Expanded(
-                child: _HowFigure(
-                  value: kmpl(result.kmpl!),
-                  label: single ? 'km/L' : 'km/L, middle',
-                  lime: true,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Checkpoint to checkpoint, ${chainSpan(context, result)}. Fuel '
-            'used is what you paid ÷ the price, over $fills '
-            'refuel${fills == 1 ? '' : 's'}. A fuel gauge can\'t be read '
-            'exactly, so the real figure can be anywhere in '
-            '${bandText(result.band!)}. The more fuel measured, the less '
-            'that matters.',
-            style: muted.copyWith(height: 1.4),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HowFigure extends StatelessWidget {
-  const _HowFigure({
-    required this.value,
-    required this.label,
-    this.lime = false,
-  });
-
-  final String value;
-  final String label;
-  final bool lime;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          value,
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+    decoration: BoxDecoration(
+      color: Palette.clusterTop,
+      borderRadius: BorderRadius.circular(Radii.card),
+      border: Border.all(color: Palette.clusterTrack),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Eyebrow('This measurement', color: Palette.clusterMuted),
+        const SizedBox(height: 6),
+        Text(
+          chainMileage(result),
           style: figureStyle(
-            20,
+            22,
             weight: FontWeight.w700,
-            color: lime ? Palette.lime : Palette.clusterText,
+            color: Palette.clusterText,
           ),
         ),
-      ),
-      Text(
-        label,
-        style: const TextStyle(color: Palette.clusterMuted, fontSize: 12),
-      ),
-    ],
+        const SizedBox(height: 2),
+        Text(
+          '${chainSpan(context, result)} · ${km(result.distanceKm!)} ridden',
+          style: const TextStyle(color: Palette.clusterMuted, fontSize: 13),
+        ),
+      ],
+    ),
   );
 }
 
@@ -528,58 +470,3 @@ IconData _trendIcon(Chain now, Chain before) =>
       -1 => Icons.trending_down_rounded,
       _ => Icons.trending_flat_rounded,
     };
-
-/// Where the rider's overall mileage stands after this result: one number
-/// already, or how much more fuel until it is.
-class _OverallNote extends StatelessWidget {
-  const _OverallNote({required this.overall, required this.alone});
-
-  final OverallEstimate overall;
-
-  /// The overall figure is this result alone.
-  final bool alone;
-
-  @override
-  Widget build(BuildContext context) {
-    final single = isSingleFigure(overall.confidence);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      decoration: BoxDecoration(
-        color: accuracyColor(overall.confidence).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(
-          color: accuracyColor(overall.confidence).withValues(alpha: 0.35),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            single ? Icons.verified_rounded : Icons.local_gas_station_rounded,
-            color: accuracyColor(overall.confidence),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              switch ((alone, single)) {
-                (true, true) =>
-                  'Enough fuel measured for one number you can trust.',
-                (true, false) => singleFigureNote(overall.litres),
-                (false, true) =>
-                  'Your measurements together: ${estimateMileage(overall)}, '
-                      'one number you can trust.',
-                (false, false) =>
-                  'Your measurements together: ${bandText(overall.band)}. '
-                      '${singleFigureNote(overall.litres)}',
-              },
-              style: const TextStyle(
-                color: Palette.clusterText,
-                fontSize: 13.5,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

@@ -20,7 +20,8 @@ class LogBuilder {
 
   DateTime _nextDate() => _date = _date.add(const Duration(days: 1));
 
-  /// An intermediate refuel: just an amount, odometer optional.
+  /// A refuel without a full reading: just an amount, plus an odometer OR
+  /// a gauge reading (both would make it an anchor).
   void fill(
     String id,
     double amount, {
@@ -39,12 +40,14 @@ class LogBuilder {
     ),
   );
 
-  /// A pre-fill anchor: [bars] read before filling.
+  /// A bars anchor: [bars] read before filling, by default just as the bar
+  /// dropped (the rider's usual moment).
   void barsAnchor(
     String id, {
     required int odo,
     required int bars,
     required double amount,
+    bool justDropped = true,
     FuelGrade? grade,
   }) => entries.add(
     RefuelEntry(
@@ -54,10 +57,23 @@ class LogBuilder {
       amount: amount,
       pricePerLitre: price,
       gaugeBars: bars,
-      isAnchor: true,
+      justDropped: justDropped,
       grade: grade,
     ),
   );
+
+  /// The bike ran out of fuel before this refuel.
+  void ranOutAnchor(String id, {required int odo, required double amount}) =>
+      entries.add(
+        RefuelEntry(
+          id: id,
+          date: _nextDate(),
+          odometer: odo,
+          amount: amount,
+          pricePerLitre: price,
+          ranOut: true,
+        ),
+      );
 
   /// A FULL anchor: filled to the neck.
   void fullAnchor(String id, {required int odo, required double amount}) =>
@@ -69,7 +85,6 @@ class LogBuilder {
           amount: amount,
           pricePerLitre: price,
           isFull: true,
-          isAnchor: true,
         ),
       );
 

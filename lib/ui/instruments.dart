@@ -128,23 +128,25 @@ class MileageHeadline extends StatelessWidget {
   }
 }
 
-/// How much fuel a result rests on, as three coloured zones on graphite:
-/// Rough (under 4 L, amber), Good (4–8 L, mint), Very good (above 8 L,
-/// lime). The zones fill up to the litres measured, and the current
-/// zone's name is lit. It says at a glance why the result is still a
-/// range, and how far it is to one number.
+/// How sure a result is, as three coloured zones on graphite: Rough
+/// (amber), Good (mint), Very good (lime). The zones fill up to where the
+/// result is, and the current zone's name is lit. It says at a glance why
+/// the result is still a range, and how far it is to one number.
 class AccuracyScale extends StatelessWidget {
-  const AccuracyScale({super.key, required this.litres, this.animate = true});
+  const AccuracyScale({super.key, required this.spread, this.animate = true});
 
-  final double litres;
+  /// The result's half-width ÷ estimate (see [Confidence]).
+  final double? spread;
   final bool animate;
 
-  /// Where the scale ends: Very good gets as much room as the other two.
-  static const _end = Confidence.highAboveLitres * 1.5;
+  /// Where the scale ends on the precision scale (5 Good, 10 Very good):
+  /// Very good gets as much room as the other two.
+  static const _end = 15.0;
 
   @override
   Widget build(BuildContext context) {
-    final now = Confidence.forLitres(litres);
+    final now = Confidence.forSpread(spread);
+    final share = (Confidence.precision(spread) / _end).clamp(0.0, 1.0);
     final label = TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w600,
@@ -168,9 +170,7 @@ class AccuracyScale extends StatelessWidget {
       ),
     );
     return Semantics(
-      label:
-          'Accuracy: ${accuracyLabel(now)}, '
-          '${litres.toStringAsFixed(1)} litres measured',
+      label: 'Accuracy: ${accuracyLabel(now)}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -181,9 +181,7 @@ class AccuracyScale extends StatelessWidget {
             curve: Motion.enterCurve,
             builder: (context, t, _) => CustomPaint(
               size: const Size.fromHeight(16),
-              painter: _ScalePainter(
-                share: (litres / _end).clamp(0.0, 1.0) * t,
-              ),
+              painter: _ScalePainter(share: share * t),
             ),
           ),
           const SizedBox(height: 6),
@@ -203,7 +201,7 @@ class AccuracyScale extends StatelessWidget {
 class _ScalePainter extends CustomPainter {
   _ScalePainter({required this.share});
 
-  /// How far along the scale the litres reach, 0–1.
+  /// How far along the scale the result reaches, 0–1.
   final double share;
 
   static const _gap = 3.0;
@@ -251,34 +249,38 @@ class _ScalePainter extends CustomPainter {
   bool shouldRepaint(_ScalePainter old) => old.share != share;
 }
 
-/// The measuring ring: litres logged since the checkpoint, against the
-/// 4 L (Good) and 8 L (Very good) marks.
+/// The measuring ring: how sure the measurement would be if it ended now,
+/// full at Very good, with a mark at Good.
 class MeasureRing extends StatelessWidget {
   const MeasureRing({
     super.key,
-    required this.litres,
+    required this.spread,
     required this.size,
     required this.child,
   });
 
-  final double litres;
+  /// The open measurement's projected half-width ÷ estimate.
+  final double? spread;
   final double size;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final target = Confidence.highAboveLitres;
+    final veryGood = Confidence.precision(Confidence.veryGoodSpread);
+    final value = (Confidence.precision(spread) / veryGood).clamp(0.0, 1.0);
     return Semantics(
-      label: '${litres.toStringAsFixed(1)} litres logged since the checkpoint',
+      label:
+          'Measuring: '
+          '${accuracyLabel(Confidence.forSpread(spread))} so far',
       child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: (litres / target).clamp(0.0, 1.0)),
+        tween: Tween(begin: 0, end: value),
         duration: Motion.of(context, const Duration(milliseconds: 1000)),
         curve: Motion.enterCurve,
         builder: (context, value, child) => CustomPaint(
           size: Size.square(size),
           painter: RingPainter(
             value: value,
-            ticks: const [Confidence.mediumFromLitres / 8],
+            ticks: [Confidence.precision(Confidence.goodSpread) / veryGood],
           ),
           child: SizedBox.square(
             dimension: size,
@@ -373,8 +375,8 @@ class RingPainter extends CustomPainter {
       old.value != value || old.color != color;
 }
 
-/// The bike's gauge with the checkpoint bar lit and flagged, on graphite:
-/// Home's first steps and the tour.
+/// The bike's gauge with the rider's usual refuel bar lit and flagged, on
+/// graphite: Home's first steps and the tour.
 class CheckpointGauge extends StatelessWidget {
   const CheckpointGauge({
     super.key,
@@ -392,7 +394,7 @@ class CheckpointGauge extends StatelessWidget {
     final full = level.kind == AnchorKind.full;
     final at = full ? gaugeBars : level.bars ?? 1;
     return Semantics(
-      label: 'Your checkpoint: ${levelLabel(level)}',
+      label: 'You usually refuel at ${levelLabel(level).toLowerCase()}',
       excludeSemantics: true,
       child: Row(
         children: [
@@ -433,14 +435,15 @@ class CheckpointGauge extends StatelessWidget {
 }
 
 /// The fuel gauge as the rider sees it on the bike: a row of bars from E to
-/// F. Tap the bars showing before filling; the checkpoint level carries a
-/// flag. "Full" and "Didn't look" sit beside it.
+/// F. Tap the bars showing before filling; the rider's usual level carries
+/// a flag. "Filled to full", "Ran out" and "Didn't look" sit below it.
 class FuelGaugePicker extends StatelessWidget {
   const FuelGaugePicker({
     super.key,
     required this.gaugeBars,
     required this.bars,
     required this.full,
+    this.ranOut = false,
     required this.checkpoint,
     required this.onChanged,
   });
@@ -448,15 +451,16 @@ class FuelGaugePicker extends StatelessWidget {
   /// Bars on this bike's gauge.
   final int gaugeBars;
 
-  /// Bars read before filling; null when not read (or full).
+  /// Bars read before filling; null when not read (or full, or ran out).
   final int? bars;
   final bool full;
+  final bool ranOut;
 
-  /// The rider's checkpoint level, marked with a flag.
+  /// The rider's usual refuel level, marked with a flag.
   final AnchorLevel checkpoint;
 
-  /// (bars, full): (null, false) is "didn't look".
-  final void Function(int? bars, bool full) onChanged;
+  /// (bars, full, ranOut): (null, false, false) is "didn't look".
+  final void Function(int? bars, bool full, bool ranOut) onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -475,14 +479,14 @@ class FuelGaugePicker extends StatelessWidget {
         child: Semantics(
           button: true,
           selected: selected,
-          label: label + (isFlag ? ', your checkpoint' : ''),
+          label: label + (isFlag ? ', where you usually refuel' : ''),
           excludeSemantics: true,
           child: GestureDetector(
             key: ValueKey('gauge-$value'),
             behavior: HitTestBehavior.opaque,
             onTap: () {
               HapticFeedback.selectionClick();
-              onChanged(value, false);
+              onChanged(value, false, false);
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -535,6 +539,8 @@ class FuelGaugePicker extends StatelessWidget {
 
     final reading = full
         ? 'Filled to full'
+        : ranOut
+        ? 'Ran out of fuel'
         : bars == null
         ? "Didn't look"
         : bars == 1
@@ -576,13 +582,19 @@ class FuelGaugePicker extends StatelessWidget {
                   ? Icon(Icons.flag_rounded, size: 16, color: brand.accent)
                   : null,
               selected: full,
-              onSelected: (_) => onChanged(null, true),
+              onSelected: (_) => onChanged(null, true, false),
+            ),
+            ChoiceChip(
+              key: const ValueKey('gauge-ran-out'),
+              label: const Text('Ran out'),
+              selected: ranOut,
+              onSelected: (_) => onChanged(null, false, true),
             ),
             ChoiceChip(
               key: const ValueKey('gauge-skip'),
               label: const Text("Didn't look"),
-              selected: !full && bars == null,
-              onSelected: (_) => onChanged(null, false),
+              selected: !full && !ranOut && bars == null,
+              onSelected: (_) => onChanged(null, false, false),
             ),
           ],
         ),

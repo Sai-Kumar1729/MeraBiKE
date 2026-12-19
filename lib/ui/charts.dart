@@ -554,7 +554,14 @@ class _ColumnsPainter extends CustomPainter {
     for (var v = scale.step; v <= scale.high + 1e-9; v += scale.step) {
       final y = yOf(v);
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
-      _label(canvas, '₹${groupedInt(v.round())}', Offset(left - 6, y), 1, 0.5, text);
+      _label(
+        canvas,
+        '₹${groupedInt(v.round())}',
+        Offset(left - 6, y),
+        1,
+        0.5,
+        text,
+      );
     }
     final slot = plot.width / months.length;
     final barWidth = math.min(24.0, slot * 0.55);

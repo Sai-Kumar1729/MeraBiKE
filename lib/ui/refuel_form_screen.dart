@@ -28,11 +28,16 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
   final _odometerFocus = FocusNode();
   final _amount = TextEditingController();
   final _price = TextEditingController();
+  final _pumpLitres = TextEditingController();
   late DateTime _date;
   int? _bars;
   bool _full = false;
+  bool _ranOut = false;
+
+  /// The rider's own answer to "just dropped"; null means the default
+  /// (ticked at their usual level).
+  bool? _justDroppedChoice;
   FuelGrade? _grade;
-  bool _showOdometer = false;
   bool _saving = false;
   bool _prefilled = false;
   int? _prefilledOdometer;
@@ -52,11 +57,15 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     if (entry != null) {
       _date = entry.date;
       _odometer.text = entry.odometer?.toString() ?? '';
-      _showOdometer = entry.odometer != null;
       _amount.text = _plain(entry.amount);
       _price.text = _plain(entry.pricePerLitre);
+      if (entry.pumpLitres case final litres?) {
+        _pumpLitres.text = _plain(litres);
+      }
       _bars = entry.gaugeBars;
       _full = entry.isFull;
+      _ranOut = entry.ranOut;
+      _justDroppedChoice = entry.gaugeBars == null ? null : entry.justDropped;
       _grade = entry.grade;
     } else {
       // Replaced by the app's clock (the same, on a phone) once in scope.
@@ -92,6 +101,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     _odometerFocus.dispose();
     _amount.dispose();
     _price.dispose();
+    _pumpLitres.dispose();
     super.dispose();
   }
 
@@ -107,22 +117,24 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     });
   }
 
-  /// A new refuel is a checkpoint when its gauge matches the rider's level.
-  /// An edited one keeps its own status while its gauge reading is
-  /// unchanged: the rider's habit may have changed since, and fixing an
-  /// amount must not undo a past measurement.
-  bool _isCheckpoint(AppState state) {
-    final entry = widget.editing;
-    final bars = _full ? null : _bars;
-    if (entry != null && entry.gaugeBars == bars && entry.isFull == _full) {
-      return entry.isAnchor;
-    }
-    return isCheckpoint(
-      checkpoint: state.checkpointLevel,
-      gaugeBars: bars,
-      isFull: _full,
-    );
+  /// "Just dropped": the rider's answer, or ticked at their usual level.
+  bool _justDropped(AppState state) =>
+      _bars != null &&
+      (_justDroppedChoice ??
+          isUsualLevel(usual: state.checkpointLevel, gaugeBars: _bars));
+
+  /// The odometer as it will be saved: a pre-filled reading left as it was
+  /// means "not read".
+  int? get _odometerToSave {
+    final typed = parseWhole(_odometer.text);
+    if (!_editing && typed == _prefilledOdometer) return null;
+    return typed;
   }
+
+  /// With an odometer and a gauge reading, this refuel starts or completes
+  /// a measurement.
+  bool get _measures =>
+      _odometerToSave != null && (_bars != null || _full || _ranOut);
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +142,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     final bike = state.bike!;
     final theme = Theme.of(context);
     final brand = Brand.of(context);
-    final checkpoint = _isCheckpoint(state);
+    final bars = _bars;
 
     return Scaffold(
       appBar: AppBar(
@@ -162,100 +174,94 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                     child: AmountField(
                       controller: _amount,
                       pricePerLitre: parseDecimal(_price.text),
+                      pumpLitres: _pump,
                       quickAmounts: _editing
                           ? AmountField.defaultQuickAmounts
                           : state.quickPickAmounts,
-                      onChanged: () => setState(() {}),
+                      onChanged: () => setState(_priceFromPump),
                     ),
                   ),
                   const SizedBox(height: Space.md),
                   _Section(
                     title: 'Fuel gauge before filling',
                     subtitle: 'Read it with the bike upright.',
-                    child: FuelGaugePicker(
-                      gaugeBars: bike.gaugeBars,
-                      bars: _bars,
-                      full: _full,
-                      checkpoint: state.checkpointLevel,
-                      onChanged: (bars, full) => setState(() {
-                        _bars = bars;
-                        _full = full;
-                      }),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FuelGaugePicker(
+                          gaugeBars: bike.gaugeBars,
+                          bars: _bars,
+                          full: _full,
+                          ranOut: _ranOut,
+                          checkpoint: state.checkpointLevel,
+                          onChanged: (bars, full, ranOut) => setState(() {
+                            if (bars != _bars) _justDroppedChoice = null;
+                            _bars = bars;
+                            _full = full;
+                            _ranOut = ranOut;
+                          }),
+                        ),
+                        _Grow(
+                          child: bars == null
+                              ? const SizedBox(width: double.infinity)
+                              : CheckboxListTile(
+                                  key: const ValueKey('just-dropped'),
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  value: _justDropped(state),
+                                  onChanged: (value) => setState(
+                                    () => _justDroppedChoice = value ?? false,
+                                  ),
+                                  title: Text(
+                                    'Just dropped to '
+                                    '${levelLabel(AnchorLevel.bars(bars)).toLowerCase()}',
+                                  ),
+                                  subtitle: const Text(
+                                    "Untick if it's been showing for a while.",
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: Space.md),
+                  SurfaceCard(
+                    padding: const EdgeInsets.all(16),
+                    child: NumberField(
+                      controller: _odometer,
+                      focusNode: _odometerFocus,
+                      label: 'Odometer',
+                      unit: 'km',
+                      helper: _editing || _prefilledOdometer == null
+                          ? 'Add it whenever you can.'
+                          : 'Shows your last reading: change it to '
+                                "today's whenever you can.",
+                      onChanged: (_) => setState(() {}),
+                      style: figureStyle(
+                        24,
+                        weight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      validator: (text) {
+                        if (text == null || text.trim().isEmpty) return null;
+                        final value = parseWhole(text);
+                        if (value == null || value > bike.odometerMax) {
+                          return 'Up to ${bike.odometerDigits} digits';
+                        }
+                        return null;
+                      },
                     ),
                   ),
                   _Grow(
-                    child: checkpoint
+                    child: _measures && !_editing
                         ? Padding(
                             padding: const EdgeInsets.only(top: Space.md),
-                            child: _CheckpointNote(
-                              state: state,
-                              editing: _editing,
+                            child: _MeasureNote(
+                              closes: state.analysis?.openChain != null,
                             ),
                           )
                         : const SizedBox(width: double.infinity),
-                  ),
-                  const SizedBox(height: Space.md),
-                  _Grow(
-                    child: checkpoint || _showOdometer
-                        ? SurfaceCard(
-                            padding: const EdgeInsets.all(16),
-                            child: NumberField(
-                              controller: _odometer,
-                              focusNode: _odometerFocus,
-                              label: 'Odometer',
-                              unit: 'km',
-                              helper: checkpoint
-                                  ? 'Needed for a checkpoint: edit the last '
-                                        'digits.'
-                                  : 'Optional here. Needed only at your '
-                                        'checkpoint '
-                                        '(${levelLabel(state.checkpointLevel)}).',
-                              style: figureStyle(
-                                24,
-                                weight: FontWeight.w600,
-                                color: theme.colorScheme.onSurface,
-                              ),
-                              validator: (text) {
-                                if (text == null || text.trim().isEmpty) {
-                                  return checkpoint
-                                      ? 'Enter the odometer reading'
-                                      : null;
-                                }
-                                final value = parseWhole(text);
-                                if (value == null || value > bike.odometerMax) {
-                                  return 'Up to ${bike.odometerDigits} digits';
-                                }
-                                return null;
-                              },
-                            ),
-                          )
-                        // Not a checkpoint: the distance comes from the two
-                        // checkpoint readings, so this one isn't needed.
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextButton.icon(
-                                onPressed: () =>
-                                    setState(() => _showOdometer = true),
-                                icon: const Icon(Icons.add_rounded),
-                                label: const Text('Add odometer reading'),
-                              ),
-                              Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  start: 12,
-                                ),
-                                child: Text(
-                                  'Needed only at your checkpoint '
-                                  '(${levelLabel(state.checkpointLevel)}): '
-                                  'the km between two checkpoints is what '
-                                  'counts.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: brand.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
                   ),
                   const SizedBox(height: Space.md),
                   SurfaceCard(
@@ -271,6 +277,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                       title: const Text('Price, fuel type and date'),
                       subtitle: Text(
                         '₹${_price.text.isEmpty ? '?' : _price.text}/L · '
+                        '${_pump == null ? '' : '${_plain(_pump!)} L · '}'
                         '${_grade == null ? 'Fuel type not sure' : gradeLabel(_grade!)} · '
                         '${_isToday(_date) ? 'Today' : date(context, _date)}',
                       ),
@@ -300,6 +307,27 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                           ),
                         ],
                         const SizedBox(height: 16),
+                        // Idea E: the pump's exact litres, when the rider
+                        // has them. The price follows from them.
+                        NumberField(
+                          key: const ValueKey('pump-litres'),
+                          controller: _pumpLitres,
+                          label: 'Litres from the pump',
+                          unit: 'litres',
+                          decimal: true,
+                          helper:
+                              'If you noted it: the pump shows the exact '
+                              'litres, which sharpens your mileage.',
+                          onChanged: (_) => setState(_priceFromPump),
+                          validator: (text) {
+                            if ((text ?? '').trim().isEmpty) return null;
+                            final value = parseDecimal(text!);
+                            return value == null || value <= 0
+                                ? 'Enter the litres the pump showed'
+                                : null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
                         FuelGradeField(
                           value: _grade,
                           onChanged: (grade) => setState(() => _grade = grade),
@@ -326,6 +354,21 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
         ),
       ),
     );
+  }
+
+  /// The litres typed from the pump, if any (above 0).
+  double? get _pump {
+    final litres = parseDecimal(_pumpLitres.text);
+    return litres != null && litres > 0 ? litres : null;
+  }
+
+  /// With the pump's litres, the price is what was paid per litre.
+  void _priceFromPump() {
+    final litres = _pump;
+    final amount = parseDecimal(_amount.text);
+    if (litres != null && amount != null && amount > 0) {
+      _price.text = (amount / litres).toStringAsFixed(2);
+    }
   }
 
   Future<void> _pickDate() async {
@@ -357,29 +400,20 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     }
     if (!_form.currentState!.validate()) return;
     final state = AppScope.read(context);
-    final checkpoint = _isCheckpoint(state);
-    var odometer = (checkpoint || _showOdometer)
-        ? parseWhole(_odometer.text)
-        : null;
-    final unchanged = !_editing && odometer == _prefilledOdometer;
-    if (checkpoint && unchanged && _prefilledOdometer != null) {
-      _snack('Update the odometer: a checkpoint needs today\'s reading.');
-      return;
-    }
-    // A pre-filled reading left as it was means "not read".
-    if (unchanged) odometer = null;
 
     final RefuelEntry entry;
     try {
       entry = RefuelEntry(
         id: widget.editing?.id ?? 'new',
         date: _date,
-        odometer: odometer,
+        odometer: _odometerToSave,
         amount: parseDecimal(_amount.text)!,
         pricePerLitre: parseDecimal(_price.text)!,
-        gaugeBars: _full ? null : _bars,
+        pumpLitres: _pump,
+        gaugeBars: _full || _ranOut ? null : _bars,
         isFull: _full,
-        isAnchor: checkpoint,
+        ranOut: _ranOut,
+        justDropped: _justDropped(state),
         grade: _grade,
         note: widget.editing?.note ?? '',
       );
@@ -424,7 +458,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
         );
       case MeasuringStarted():
         navigator.pop();
-        tell('Checkpoint saved. Measuring from here!', Icons.flag_rounded);
+        tell('Saved. Measuring starts here!', Icons.flag_rounded);
       case RefuelSaved():
         navigator.pop();
         tell('Refuel saved', Icons.check_circle_rounded);
@@ -539,31 +573,19 @@ class _SaveBar extends StatelessWidget {
   }
 }
 
-/// "Checkpoint: …": what this refuel does to the measurement.
-class _CheckpointNote extends StatelessWidget {
-  const _CheckpointNote({required this.state, required this.editing});
+/// What saving this refuel does: it starts or completes a measurement.
+class _MeasureNote extends StatelessWidget {
+  const _MeasureNote({required this.closes});
 
-  final AppState state;
-  final bool editing;
+  /// A measurement is running, so this refuel completes it.
+  final bool closes;
 
   @override
   Widget build(BuildContext context) {
     final brand = Brand.of(context);
-    final effect = editing
-        ? null
-        : anchorEffect(state.analysis?.openChain, state.checkpointLevel);
-    final text = switch (effect) {
-      AnchorEffect.closesChain =>
-        'Checkpoint: this completes your measurement and shows your '
-            'mileage.',
-      AnchorEffect.startsChain =>
-        'Checkpoint: your mileage measurement starts here.',
-      AnchorEffect.breaksChain =>
-        'Checkpoint: a new measurement starts here. The current one stops, '
-            'because your checkpoint changed.',
-      _ => 'Checkpoint: this refuel measures your mileage.',
-    };
-    final closes = effect == AnchorEffect.closesChain;
+    final text = closes
+        ? 'This completes your measurement: your mileage comes next.'
+        : 'Your mileage measurement starts here.';
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
       decoration: BoxDecoration(

@@ -8,10 +8,11 @@ import '../engine/engine.dart';
 
 const backupFormat = 'merabike-backup';
 
-/// 1: Phase 2. 2: care records ("care"). Version 1 files still load; an
-/// app that reads only version 1 refuses version 2 rather than silently
-/// dropping the care records.
-const backupVersion = 2;
+/// 1: Phase 2. 2: care records ("care"). 3: "ran out" and "just dropped"
+/// on refuels (Dec 2026). 4: "pumpLitres" on refuels. Older files still
+/// load; an app that reads only an older version refuses a newer file
+/// rather than silently dropping data.
+const backupVersion = 4;
 
 /// The whole data set. Entry ids are the database ids, as strings.
 class Backup {
@@ -155,6 +156,9 @@ Map<String, Object?> _entryToJson(LogEntry entry) => switch (entry) {
     'gaugeBars': entry.gaugeBars,
     'isFull': entry.isFull,
     'isAnchor': entry.isAnchor,
+    'ranOut': entry.ranOut,
+    'justDropped': entry.justDropped,
+    'pumpLitres': ?entry.pumpLitres,
     'grade': entry.grade?.name,
     'note': entry.note,
   },
@@ -180,7 +184,14 @@ LogEntry _entryFromJson(Map<String, Object?> json) {
       pricePerLitre: _get<num>(json, 'pricePerLitre').toDouble(),
       gaugeBars: _opt<int>(json, 'gaugeBars'),
       isFull: _get<bool>(json, 'isFull'),
-      isAnchor: _get<bool>(json, 'isAnchor'),
+      ranOut: _opt<bool>(json, 'ranOut') ?? false,
+      // Before version 3 a checkpoint (isAnchor) with bars was read at the
+      // rider's usual moment.
+      justDropped:
+          _opt<bool>(json, 'justDropped') ??
+          (_get<bool>(json, 'isAnchor') &&
+              _opt<int>(json, 'gaugeBars') != null),
+      pumpLitres: _opt<num>(json, 'pumpLitres')?.toDouble(),
       grade: _gradeFromJson(_opt<String>(json, 'grade')),
       note: _opt<String>(json, 'note') ?? '',
     ),

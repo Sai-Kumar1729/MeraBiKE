@@ -71,7 +71,8 @@ class Brand extends ThemeExtension<Brand> {
   final List<BoxShadow> cardShadow;
   final List<BoxShadow> heroShadow;
 
-  static Brand of(BuildContext context) => Theme.of(context).extension<Brand>()!;
+  static Brand of(BuildContext context) =>
+      Theme.of(context).extension<Brand>()!;
 
   static const light = Brand(
     isDark: false,
@@ -93,7 +94,11 @@ class Brand extends ThemeExtension<Brand> {
       BoxShadow(color: Color(0x0F14171A), blurRadius: 24, offset: Offset(0, 8)),
     ],
     heroShadow: [
-      BoxShadow(color: Color(0x2914171A), blurRadius: 30, offset: Offset(0, 14)),
+      BoxShadow(
+        color: Color(0x2914171A),
+        blurRadius: 30,
+        offset: Offset(0, 14),
+      ),
     ],
   );
 
@@ -420,13 +425,11 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? Palette.onLime
-            : null,
+        (states) =>
+            states.contains(WidgetState.selected) ? Palette.onLime : null,
       ),
       trackColor: WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.selected) ? Palette.lime : null,
+        (states) => states.contains(WidgetState.selected) ? Palette.lime : null,
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(

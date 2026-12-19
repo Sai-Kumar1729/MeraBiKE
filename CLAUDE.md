@@ -4,7 +4,8 @@ Android app (Flutter) that estimates a motorcycle's real fuel mileage from
 partial refuels, without full-tank tests. Started as the owner's personal
 app; since Phase 4 it is built as a product for any rider in India. Works
 fully offline. Optional sign-in (phone number + SMS code) keeps a cloud copy
-of the rider's data. No GPS, no analytics, no ads.
+of the rider's data. No GPS, no ads. Sharing mileage (for bike rankings) and
+app usage stats happen only with the rider's yes (Dec 2026).
 
 ## Working agreement
 
@@ -33,7 +34,8 @@ of the rider's data. No GPS, no analytics, no ads.
 - Ask before adding any package. Approved so far: `drift`, `drift_dev`,
   `build_runner`, `path_provider`, `firebase_core`, `firebase_auth`,
   `cloud_firestore`, `flutter_local_notifications`, `timezone`,
-  `flutter_timezone` (notifications, approved Dec 2026), plus the standard
+  `flutter_timezone` (notifications, approved Dec 2026),
+  `firebase_analytics` (usage stats, approved Dec 2026), plus the standard
   Flutter packages. SQLite for Android
   comes from `sqlite3` 3.x (a Drift dependency; its build hook bundles
   SQLite). `sqlite3_flutter_libs` is end-of-life: don't add it.
@@ -53,59 +55,93 @@ of the rider's data. No GPS, no analytics, no ads.
 - Not yet: the mileage-drop diagnostic checklist and per-pump comparison
   (owner said wait).
 
-## Anchor rules (the core of the product; change only with the owner)
+## Measuring rule (the core of the product; change only with the owner)
 
-- Mileage = distance ÷ fuel consumed. Fuel added equals fuel consumed only
-  between two moments when the tank is at the same known level: anchors.
-- A CHAIN runs from one anchor to the next anchor at the SAME level.
-  - Distance = odometer at end anchor − odometer at start anchor.
-  - Litres = sum of the counted fills, each amount ₹ ÷ price ₹/L.
-- Intermediate refuels need only amount and date. Odometer and gauge are optional.
-- PRE-FILL anchor (gauge bars read BEFORE filling): the start anchor's fill IS
-  counted; the end anchor's fill is NOT (it starts the next chain).
-- FULL anchor (filled to the neck): the start anchor's fill is NOT counted;
-  the end anchor's fill IS counted.
-- The owner's anchor: "the moment the second-last bar disappears (1 bar left),
-  bike upright." The first run asks which level the rider refuels at
-  (default 1 bar); the refuel form says to read the gauge with the bike
-  upright; "How MeraBiKE works" explains the rest.
-- U is the error of ONE gauge reading: pre-fill default 0.5 L (configurable per
-  bike), FULL 0.15 L. A chain has two readings, so chain U = √2 × U.
-  Band: low = d ÷ (L + chain U), estimate = d ÷ L, high = d ÷ (L − chain U).
-- Confidence comes from total litres in the chain, not the number of refuels:
-  < 4 L Low, 4–8 L Medium, > 8 L High.
-- Plausibility fence: a closed chain outside the bike model's expected km/L
-  range is FLAGGED. Prompts depend on direction:
+Rule v2, the owner's, Dec 2026 (v4.1.1). It replaced "anchor to anchor at
+the same level".
+
+- Mileage = distance ÷ fuel burned.
+- ANCHOR: any refuel with an odometer reading AND a gauge reading (bars, Full
+  or Ran out). Levels need not match. `RefuelEntry.isAnchor` is derived.
+- A CHAIN runs from one anchor to the next.
+  - Distance = end odometer − start odometer.
+  - Fuel burned = litres added + (start level − end level).
+  - Litres added = the counted fills, each amount ₹ ÷ price ₹/L.
+- Refuels without both readings need only amount and date.
+- Gauge read BEFORE filling (bars, Ran out): the start's fill is counted;
+  the end's fill is not (it starts the next chain).
+- Full (filled to the neck, read AFTER filling): the start's fill is not
+  counted; the end's fill is.
+- Level of one reading (`TankReading.of`, `lib/engine/gauge.dart`). Bar size
+  = tank ÷ gaugeBars: bars are assumed evenly spaced. U is the error of that
+  one reading.
+
+  | Reading | Level | U |
+  |---|---|---|
+  | Just dropped to N ≥ 1 bars | N × bar | 0.5 L (per bike, Advanced) |
+  | Just dropped to 0 bars (last bar just went) | bar ÷ 2 | 0.5 L |
+  | Any other N ≥ 1 bars | (N − 0.5) × bar | bar ÷ 2 |
+  | Any other 0 bars | bar ÷ 4 | bar ÷ 4 |
+  | Full | tank | 0.15 L |
+  | Ran out (engine stopped) | 0 | 0.2 L |
+
+  "Just dropped" (`justDropped`) is ticked for the rider when the reading
+  equals their usual level, and they can untick it.
+- Real gauges are often NOT linear (a long reserve bar). The TVS manuals
+  prove it (Radeon: 1 bar shows at about 3 L of 10 L, where even bars say
+  2 L). A habit chain (same level both ends) is unaffected: its levels
+  cancel.
+- Maker's levels (idea F, v4.1.2; the owner moved it up after the TVS
+  finding): `bikes.json` `gaugeLevels` = litres when the gauge drops to
+  0, 1, … bars, from the maker's manual (gaps spaced evenly, noted in
+  `gaugeSource`). They replace the even-bar table for bars readings:
+  just dropped to N = drop(N) ± prefill U; any other time = the middle of
+  drop(N − 1)…drop(N) ± half that span (0…drop(0) for 0 bars; drop(all
+  bars) = tank). Full and Ran out are unchanged. Applied by
+  `withCatalogModel` while the rider keeps the listed tank size and bar
+  count; not stored with the bike. So far: TVS Radeon (digital), StaR
+  City+ and Raider 125. Later: learning them from full-to-full
+  measurements (idea D).
+- Chain U = √(start U² + end U²). Band: low = d ÷ (L + U), estimate = d ÷ L,
+  high = d ÷ (L − U); high is null (unbounded) when L ≤ U.
+- Accuracy from the band's half-width ÷ estimate (`relativeSpread`):
+  Very good ≤ 10%, Good ≤ 20%, else Rough (`Confidence.forSpread`).
+  One number only at Very good.
+- Unusual only when the WHOLE band lies outside the expected km/L range:
+  the bike model's (`FlagBasis.bikeModel`) until the rider's own mileage
+  since the last service is Very good; from then on their own range
+  widened by 10% each side (`ownMileageMargin`, `FlagBasis.ownMileage`),
+  which REPLACES the model's (v4.1.2: a bike that really is thirstier than
+  its model, like the owner's 32 km/L Glamour, is questioned once, not on
+  every measurement). The 10% and the replacing are Claude's judgement
+  calls; pending the owner's review. Prompts depend on direction:
   - too high → "Missed a refuel?" (add amounts)
   - too low → "Logged a fill twice or a wrong amount?" (edit/delete entries)
   - both also offer "My bike may need attention" (accept) and "Ignore it"
-    (discard). Phase 4 reworded the last two from "Bike may need attention"
-    and "Discard chain"; pending the owner's review.
+    (discard).
 - A SERVICE entry (date + odometer + note) ends any open chain without a
   result. Pre-service and post-service results are never averaged together.
-- Overall estimate = litres-weighted average of accepted chains since the last
-  service, which equals Σdistance ÷ Σlitres.
+- Overall estimate = Σdistance ÷ Σburned of accepted chains since the last
+  service.
 - Odometer rollover: a drop of more than 90% of the odometer's maximum
   (from its digit count, default 5) is a rollover, not an error.
 
-## Engine decisions (approved in the Phase 1 review)
+## Engine decisions (Phase 1 review, as changed by rule v2)
 
 - `analyzeLog(log, bike, decisions:)` reads the log in list order; storage
   owns the ordering. Dates and odometers are only checked for mistakes.
-- `isAnchor` is explicit. An anchor needs an odometer and a level (bars or
-  Full); bars and Full are mutually exclusive. A gauge reading on a non-anchor
-  is informational only.
-- One chain at a time. An anchor at a different level from the open chain
-  ends that chain as BROKEN (no result) and starts a new chain at its level.
-- Statuses: open; closed (counts, including out-of-range chains the user
-  accepted); flagged; discarded; broken (ended with no result: service, level
-  change, odometer not increasing, or no fuel counted).
+- A gauge reading without an odometer is informational only. At most one of
+  bars / Full / Ran out; `justDropped` needs bars.
+- One chain at a time: every anchor closes the open chain and starts the
+  next.
+- Statuses: open; closed (counts, including unusual chains the user
+  accepted); flagged; discarded; broken (ended with no result: service,
+  odometer not increasing, or no fuel burned).
 - Accept/discard decisions are keyed by (start anchor id, end anchor id) and
   ignored once the chain's anchors change. The latest decision wins.
-- Overall band: back-to-back accepted chains share anchors, so their inner
-  reading errors cancel; each unbroken run keeps one chain U (its two outer
-  readings). Separate runs combine as √ΣU². Overall confidence uses total litres.
-- Band high is null (unbounded) when L ≤ chain U.
+- Overall band: back-to-back accepted chains share readings, so their inner
+  reading errors cancel; each unbroken run keeps √(first start U² + last
+  end U²). Separate runs combine as √ΣU². Overall accuracy from its spread.
 - Warnings, not errors: odometer or date going backwards, a reading with more
   digits than the odometer, gauge bars above the bike's count, a fill larger
   than the tank. A rollover is reported as information.
@@ -116,10 +152,11 @@ The engine keeps its precise terms; the UI (`lib/ui/format.dart`) maps them:
 
 | Engine | Rider sees |
 |---|---|
-| anchor | checkpoint (a refuel at the rider's usual gauge level) |
+| anchor | not named (v4.1.1): "a refuel with the odometer and gauge" |
 | chain | measurement |
 | band | range, e.g. "40.6–54.9 km/L" |
 | confidence Low / Medium / High | accuracy Rough / Good / Very good |
+| U, spread, litres, ÷ | never shown: no maths on screen (owner, Dec 2026) |
 | open / closed / flagged / discarded / broken | Measuring / Done / Unusual / Ignored / Interrupted |
 | fence | "higher / lower than usual for a <model>" |
 
@@ -128,13 +165,14 @@ is not (`expectPlainWords` checks both).
 
 ## App decisions (Phase 2, as changed by Phase 4)
 
-- The odometer is pre-filled with the last reading. Left unchanged, it is
-  saved as "not read"; a checkpoint must have a changed reading.
+- The odometer field is always shown and always optional (v4.1.1). It is
+  pre-filled with the last reading; left unchanged on a new refuel, it is
+  saved as "not read".
 - A missed refuel goes inside the chosen measurement (default: the one that
   started on or before its date), after its entries on or before that date,
-  never after the closing checkpoint.
-- Km left ("Range left", approximate): fuel at the checkpoint (bars × tank ÷
-  bars, or the full tank) + litres counted since − distance ÷ km/L, at the
+  never after the closing refuel.
+- Km left ("Range left", approximate): the level at the chain's start
+  reading + litres added since − distance ÷ km/L, at the
   current estimate (or the middle of the fence before there is one), as of
   the latest odometer reading. Shown on Home only while measuring.
 - Export/import: JSON via Android's own Save as / Open dialogs (Kotlin
@@ -181,25 +219,39 @@ is not (`expectPlainWords` checks both).
   4+, or a full tank). The tank size is asked only for unlisted bikes;
   listed ones use the catalog value, editable in Settings. The first run is
   done once a bike exists.
-- Checkpoints: the rider's level is the `checkpointLevel` setting
-  (`AnchorLevel.key`: `bars:N` or `full`; default 1 bar). A refuel is an
-  anchor exactly when its gauge reading matches that level (`isCheckpoint`);
-  there is no anchor toggle. Changing the habit in Settings means the next
-  checkpoint interrupts the measurement in progress (engine rule unchanged).
-- Log refuel: amount chips first, then gauge chips with a "Checkpoint: …"
-  note. The odometer is required only for checkpoints; otherwise it is an
-  optional "Add odometer reading". Price, fuel type and date are folded under
-  one line, expanded while no price is known yet. A price is required.
+- The rider's usual level is the `checkpointLevel` setting
+  (`AnchorLevel.key`: `bars:N` or `full`; default 1 bar; 0 bars, "When the
+  last bar goes", added in v4.1.1). Since rule v2 it only pre-ticks "just
+  dropped" (`isUsualLevel`) and names the tip "refuelling just as it drops
+  to … gives the sharpest number".
+- Log refuel: amount chips first, then gauge chips (bars, Filled to full,
+  Ran out, Didn't look) with a "Just dropped to N bars" tick, then the
+  odometer. With both readings a note says the refuel starts or completes a
+  measurement. Price, fuel type and date are folded under one line,
+  expanded while no price is known yet. A price is required. Since v4.1.2
+  the fold also has an optional "Litres from the pump" (idea E,
+  `RefuelEntry.pumpLitres`): when typed, the refuel's litres are the
+  pump's, and the price is filled in as amount ÷ litres.
 - After saving: a measurement starting or a plain refuel gets a short
   snackbar (newest replaces older). A new result in range opens the reveal
   screen: the number counts up, then the range, accuracy, ₹/km, a comparison
   with the previous result ("about the same" under 0.5 km/L) and Share. An
   unusual result gets a snackbar pointing to Home instead.
-- Home: one main card (first steps, measuring ring, or the result), plus a
-  short line only when it matters: an unusual measurement, a sync conflict,
-  the sign-in nudge (only once there are refuels; dismissible), due
-  reminders, range left. No red banners.
-- Tabs: Home, History, Insights, Settings (account, my bike and checkpoint
+- Home: one main card (first steps, measuring ring, or the result), plus
+  AT MOST ONE line (v4.1.2; owner: Home repeated Insights and showed the
+  monthly spend twice). Priority: sync conflict; papers due (insurance,
+  PUC, service; several = "N things due"); a new milestone; last month's
+  report; an unusual measurement; the sharing offer; the sign-in nudge;
+  bike care due; the next-step tip; range left; the day's discovery (not
+  this month's spend). Short-lived, one-tap items go before what stays
+  until the rider acts, so nothing is hidden for good. No money on Home:
+  spend and ₹/km live in Insights (spend once, by month), the bike in
+  Garage (its card no longer repeats the mileage). No red banners.
+- Next-step tip (idea C, `nextStepFor`): "Tip: fill to the top next time"
+  only while a Full reading would lift the measurement in progress a whole
+  accuracy step above the rider's usual level. Never for riders who fill
+  to the top.
+- Tabs: Home, History, Insights, Settings (account, my bike and refuel
   habit, reminders, how it works, Advanced: gauge precision U, odometer
   digits, backup file). Phase 5 replaced the Settings tab with Garage;
   Settings opens from a gear on Home and Garage.
@@ -274,11 +326,19 @@ is not (`expectPlainWords` checks both).
   good) tinted by accuracy, or "Measuring…", plus Log refuel. The app
   pushes a summary when it changes (`AndroidBridge.updateWidget`); no
   periodic updates.
+- Schema 5 (v4.1.2) adds `log_entries.pump_litres`; backup format 4 adds
+  `pumpLitres` (written only when typed); version 3 files still load.
+- Schema 4 (v4.1.1) adds `log_entries.ran_out` and `just_dropped`; the 3→4
+  migration marks old anchors with bars as just dropped (they were read at
+  the moment a bar went). `is_anchor` is still written, derived, for older
+  readers. Backup format 3 adds ranOut and justDropped; versions 1 and 2
+  still load.
 - Schema 3 adds `care_records` (2→3 migration tested). Backup format
   version 2 adds care; version 1 files still load.
 - Sync compares data without the screen-state settings (milestonesSeen,
   reportSeen, signInNudgeDismissed, themeMode, phoneReminders,
-  notificationsAsked).
+  notificationsAsked, tourSeen, and the sharing choices: shareResults,
+  shareUsage, riderName, sharingAsked).
 - Not built: several bikes, same-bike benchmark, bike photo (each needs the
   owner's go-ahead or a backend); the mileage-drop checklist and per-pump
   comparison (owner said wait).
@@ -288,17 +348,18 @@ is not (`expectPlainWords` checks both).
 - Range first. Owner: "keep it in range rather than giving a wrong exact
   figure… if we have enough data to confidently give a single figure we'll
   give it, if not we'll ask the rider for more entries".
-  - One number only at Very good accuracy (more than 8 L measured,
-    `isSingleFigure` in `format.dart`); below that the range is the
-    headline, and "Keep logging: about X L more fuel to a checkpoint gives
-    one exact number". At 8 L the range is still about ±9%; the owner kept
-    the 8 L threshold ("not much strict, it should work properly first").
+  - One number only at Very good accuracy (since v4.1.1: range within
+    ±10%, `isSingleFigure` in `format.dart`); below that the range is the
+    headline, and "Keep logging: a few more refuels give one exact number".
+    (v3 used more than 8 L measured.)
   - Applies everywhere a mileage is shown: Home, the reveal, History,
     Garage, Insights, the monthly report, discoveries, charts' "Now", the
     share card and the widget (`mileageFigure`, `chainMileage`,
     `estimateMileage`).
   - The reveal compares with last time only when the ranges don't overlap
     ("Clearly higher/lower"), else "In the same range as last time".
+  - Since v4.1.1 the reveal's headline is the mileage since the last
+    service ("Your mileage now"), with this measurement's range below it.
 - Accuracy colours, on graphite only: Rough amber #F7A440, Good mint
   #62C29A, Very good lime (validated: CVD ΔE 10.2, normal 19.9). On light
   surfaces no three-colour set passed, so text stays ink there and the
@@ -337,36 +398,129 @@ is not (`expectPlainWords` checks both).
   icon `ic_stat_merabike` (kept from shrinking by `res/raw/keep.xml`);
   `BrandMark` (bike_art.dart) on Welcome and the share card.
 - App tour (`lib/ui/tour_screen.dart`, owner's request): four swipeable
-  pages after "Your bike" (log every refuel; your checkpoint, with the
-  odometer needed only there; checkpoint to checkpoint; a range first,
-  then one number), each naming the rider's own checkpoint level. Skip on
-  every page but the last; Back also ends it. Shown once, only to a rider
+  pages after "Your bike" (log every refuel; the gauge and the odometer,
+  whenever you can; refuel at any level, with the rider's usual level as
+  the sharpest; a range first, then one number; since v4.1.1, no maths).
+  Skip on every page but the last; Back also ends it. Shown once, only to a rider
   with no refuels (`tourSeen`, screen-state); Settings → "Take the tour"
   replays it.
-- Log refuel never says a bare "optional" for the odometer: away from a
-  checkpoint it says "Needed only at your checkpoint (1 bar): the km
-  between two checkpoints is what counts." (The owner asked why the
-  odometer was optional.)
+- Log refuel never says a bare "optional" for the odometer: it says
+  "Add it whenever you can." (or, pre-filled, "Shows your last reading:
+  change it to today's whenever you can.").
+
+## Every commuter bike (10 Dec 2026, v4.1.3; pending the owner's review)
+
+The owner: "7 bars" (their Glamour) and "go ahead" with all commuter bikes
+(motorcycles first), each with its own picture at Home's top left; then
+"make sure that the bike 2d images look very realistic with colors, shape
+and everything".
+
+- `assets/bikes.json` lists 27 models: Hero, Honda, Bajaj, TVS and Yamaha
+  commuters.
+  - Bar counts read from a manual picture or the owner say so in
+    `gaugeSource`; the rest are marked as guesses there (riders confirm
+    their count at setup).
+  - The Glamour has 7 bars.
+  - Models whose maker schedule wasn't read have no `care`; they use the
+    typical intervals and say "A starting point…".
+- `withCatalogModel` (at load) gives a stored listed bike the catalog's
+  current expected range and gauge levels. Before v4.1.3 a bike kept the
+  range from its setup day. An unlisted bike keeps its own.
+- Pictures (`BikeArt`) are drawn in code from `look` (headlamp visor /
+  round / cowl / sharp / fairing; tank slim / shrouded / muscular; seat
+  single / stepped / split; tail classic / raised; wheels alloy / spoke;
+  frontDisc, exhaust long / short / underbelly, shock twin / mono, guard,
+  drl, chrome, rack, and `paint` #RRGGBB).
+  - Each model's look is unique (tested).
+  - They are realistic coloured side views of our own drawing: no logos,
+    badges or decals, and the name stays as text.
+  - They are drawn for graphite: `BikeBadge` puts one on a graphite tile
+    for light pages.
+  - They show at Home's top left (beside the name), in Garage, in the bike
+    picker and under "Your bike".
+- The bike picker (`bike_picker_screen.dart`) is a full screen with a
+  search box, the bikes grouped by maker with their pictures, and "My
+  bike isn't listed" on top. It replaced the dropdown.
+- The rider's own colour: Garage → bike details → Colour has 14 colours
+  plus "Its usual colour" (`bikePaint` setting, `#RRGGBB`; unset means the
+  model's colour). It is bike data, so it syncs.
+
+## Sharing and rankings (9 Dec 2026, v4.1; pending the owner's review)
+
+The owner asked to collect rider data "for analytics, leaderboard and other
+uses", chose: mileage results AND app usage stats, with rider names "so we
+can announce them on leaderboards"; consent "ask once, off until yes";
+leaderboard "bike models ranked, as of now".
+
+- Nothing leaves the phone without the rider's yes. Two separate choices in
+  Settings → "Sharing and privacy" (`sharing_screen.dart`), both off at
+  first. Offered once on Home after the first result ("How does your bike
+  compare?", `sharingAsked`); "Not now" is final there.
+  - "Share my mileage": a name is required (shown as possibly announced on
+    leaderboards). One Firestore record per rider, `community/{uid}`:
+    name, model, listed, current kmpl/low/high/litres, ranks, refuels, and
+    up to 30 results (month, kmpl, range, litres, fuel type). Never the
+    phone number, location, amounts, readings or dates finer than a month
+    (`lib/engine/community.dart`). Replaced on every change that alters it.
+  - "Share how I use the app": Google Analytics for Firebase. Collection is
+    off in the manifest until then; no advertising id, no ad signals. The
+    advertising permissions Firebase brings (AD_ID, ACCESS_ADSERVICES_*,
+    the install referrer) are removed in `AndroidManifest.xml`
+    (`tools:node="remove"`, v4.1.2).
+    Events: tab_opened, refuel_logged, result_shown, care_logged,
+    service_logged, reminders_saved, card_shared, rankings_opened,
+    app_problem (kind only, never the message). Events can't cover the
+    first run (consent comes after the first result).
+  - "Delete what I've shared" removes the record and resets analytics.
+    Data Google already received can only be deleted from the console.
+- Riders who haven't signed in get an anonymous Firebase id to own their
+  record. It never starts the account backup (that follows a phone
+  number). Signing in by phone links the number to that id, so the record
+  stays theirs; signing out takes the record down and shares it again
+  under the next id.
+- Bike rankings (`rankings_screen.dart`, from Insights): catalog models by
+  the average of riders' measured ranges, each rider once, only riders at
+  Good accuracy or better (`ranks`), ranked once 10 riders count
+  (`rankMinRiders`, raised from 3 in v4.1.2); others listed as waiting.
+  Insights offers the rankings only once some model is ranked
+  (`rankingsReady`, checked at launch; hidden offline or on an error), so
+  no empty or broken screen shows. No rider is named in the
+  app; names are for the owner's announcements (read them in the Firebase
+  console). One Firestore aggregation query per model.
+- Firestore: `firebase/firestore.rules` (riders write only their own
+  record, validated; any signed-in app user can read records, for the
+  rankings) and `firebase/firestore.indexes.json` (model + ranks).
+- Without `google-services.json` all of this is hidden (`NoCommunity`,
+  `NoUsageStats`), like sign-in. Setup steps: `docs/firebase-setup.md`.
+- Wording: Welcome now says "Works offline. No ads. You choose what to
+  share"; Settings shows "Sharing and privacy" (or "Privacy" without a
+  cloud).
 
 ## Layout
 
-- `lib/engine/`: models (inputs), chain (outputs; `AnchorLevel.key/parse`),
-  analysis (`analyzeLog`, rollover, warnings), estimate, logging_rules
-  (checkpoints, anchor effect, missed-refuel placement, km left), insights
+- `lib/engine/`: models (inputs), gauge (`TankReading`: a reading's level
+  and U), chain (outputs; `AnchorLevel.key/parse`, `relativeSpread`,
+  `Confidence.forSpread`), analysis (`analyzeLog`, rollover, warnings),
+  estimate, logging_rules (usual level, anchor effect, missed-refuel
+  placement, km left, next-step tip), insights
   (₹/km, spend, grade comparison, trend, average price, what-if, month
   report, best-result what-if), reminders, care (bike care intervals,
   status, `careDefaults`, `commonCarePractice`), notices (which reminders
-  become phone notifications), milestones, discoveries (+ quick amounts),
-  bike_catalog (+ each model's care schedule)
+  become phone notifications), community (shared record, model ranking),
+  milestones, discoveries (+ quick amounts), bike_catalog (+ maker
+  gauge levels and the current range, `withCatalogModel`; each model's
+  care schedule; `BikeLook`, how a model is drawn)
 - `lib/data/`: Drift database (`database.dart` + generated `.g.dart`),
   repository (+ `SettingKeys`), JSON backup codec, `cloud_account.dart`
   (interface, `NoCloud`), `firebase_account.dart`, `android_bridge.dart`,
-  `phone_notifier.dart` (`PhoneNotifier`, `LocalNotifier`, `NoNotifier`)
+  `phone_notifier.dart` (`PhoneNotifier`, `LocalNotifier`, `NoNotifier`),
+  `community.dart` (`CommunityService`, `UsageStats`, No* versions),
+  `firebase_community.dart` (Firestore records + rankings, Analytics)
 - `lib/app/app_state.dart`: `AppState` (ChangeNotifier: data, analysis,
   refuel outcomes, account sync) + `AppScope` (`of` rebuilds, `read` for
   callbacks)
 - `lib/ui/`: first_run (welcome), tour_screen, sign_in_screen, bike_form,
-  home_screen,
+  bike_picker_screen, home_screen, sharing_screen, rankings_screen,
   refuel_form_screen, celebration_screen (the reveal), missed_refuel_screen,
   history_screen, insights_screen, garage_screen, care_screen,
   month_report_screen, service_form_screen, settings_screen, how_it_works,
@@ -375,7 +529,9 @@ is not (`expectPlainWords` checks both).
     (`buildTheme`, `figureStyle`, `Brand`)
   - components (cluster panel, cards, pills, rows, lime button, count-up),
     instruments (accuracy meter, `AccuracyScale`, `MileageHeadline`, ring,
-    gauge picker, `CheckpointGauge`), bike_art (drawn bike, `BrandMark`)
+    gauge picker, `CheckpointGauge`), bike_art (`BikeArt`: each model's
+    realistic side view from its `BikeLook`; `BikeBadge`, `bikePaints`,
+    `BrandMark`)
 - `android/.../MainActivity.kt`: channel `merabike/android`: Save as / Open,
   share sheet (optionally to one app), shortcut, widget update.
   `MileageWidget.kt` + `res/layout/mileage_widget.xml` +
@@ -387,15 +543,22 @@ is not (`expectPlainWords` checks both).
   (Python + Pillow): edit the vector, then re-render the PNGs to match.
   The google-services Gradle plugin is applied only when
   `android/app/google-services.json` exists.
-- `firebase/firestore.rules`: paste into the Firebase console.
-- `assets/bikes.json`: UNVERIFIED placeholder specs and km/L fences; each
-  model's maker care schedule with its source
+- `firebase/firestore.rules`: paste into the Firebase console;
+  `firebase/firestore.indexes.json`: the rankings index.
+  `docs/firebase-setup.md`: switching the cloud features on.
+- `assets/bikes.json`: specs (tanks checked against the makers, Dec 2026;
+  `verified` stays false until the owner checks a model), km/L fences
+  from claimed mileage (`fenceSource`: 60% of the lowest claim to 115% of
+  the highest claim or road test), the makers' gauge levels, each model's
+  maker care schedule with its source (where read), and its `look`
 - `assets/fonts/`: Barlow Semi Condensed 500/600/700 + `OFL.txt`
   (registered with `LicenseRegistry` in `main.dart`)
-- `tool/screenshots/screens_test.dart`: renders 31 screens with real fonts
+- `tool/screenshots/screens_test.dart`: renders 37 screens with real fonts
   to `build/screenshots/after/` (`--update-goldens`); not part of
-  `flutter test`.
-- `test/support/`: fake_bridge, fake_cloud, fake_notifier, fixtures (the
+  `flutter test`. `tool/screenshots/bike_art_test.dart` renders every
+  bike's picture the same way.
+- `test/support/`: fake_bridge, fake_cloud, fake_notifier, fake_community
+  (also FakeUsageStats; `AppHarness(sharing: true)`), fixtures (the
   owner's five refuels), backup_fixture. `test/ui/harness.dart`: the app over an
   in-memory database, plus `expectPlainWords` and `expectAllLabelled`.
 - `test/engine/`, `test/data/`, `test/ui/`
@@ -409,12 +572,23 @@ is not (`expectPlainWords` checks both).
 - The owner views the app by copying APKs to the phone. No USB debugging:
   the phone is old, and the owner won't take the risk, so never suggest
   `flutter run`/`install` or adb. They build release APKs themselves into
-  `releases/` (not in git), versioned `MeraBiKE-v1.apk`, `-v2`, ….
+  `releases/` (not in git), versioned `MeraBiKE-v1.apk`, `-v2`, … up to
+  v4.1; from then on `MeraBiKE-v4.1.1.apk`, `-v4.1.2`, … (owner: "don't
+  make them v5, 6, 7"). pubspec `4.1.1+6`, `4.1.2+7`, ….
   - v1 is the arm64 APK (versionCode 2001).
-  - The phone needs Android 7.0+ (minSdk 24) and a 64-bit APK.
-  - Release builds are signed with this laptop's debug key (the template
-    default), so they match the Firebase fingerprints below and install
-    over each other.
+  - Up to v4.1.1 APKs were arm64 only, and would crash on 32-bit phones
+    (plugin libraries made Android pick a 32-bit folder with no Flutter
+    engine). From v4.1.2: `flutter build apk --release --target-platform
+    android-arm,android-arm64` (about 41 MB, 32- and 64-bit ARM); release
+    packaging drops other ABIs (`androidComponents` in
+    `android/app/build.gradle.kts`). For Play: `flutter build appbundle`.
+  - Phones need Android 7.0+ (minSdk 24).
+  - Signing: with `android/key.properties` (git-ignored; steps in
+    `docs/release-signing.md`) release builds use the release key; without
+    it, this laptop's debug key (the template default), which matches the
+    Firebase fingerprints below and installs over earlier test APKs. The
+    owner hasn't created the release key yet; it must exist before the
+    pilot.
 - A quick local check: `flutter build apk --debug --target-platform android-arm64`.
 - Toolchain: Flutter `D:\dev\flutter`, JDK 17 `D:\dev\jdk-17`, Android SDK
   `D:\dev\android-sdk` (set via `flutter config`). NDK 28.2, build-tools 36.1.

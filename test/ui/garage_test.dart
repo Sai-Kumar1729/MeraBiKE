@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mera_bike/engine/engine.dart';
+import 'package:mera_bike/ui/bike_art.dart';
 
 import 'harness.dart';
 
@@ -106,6 +107,29 @@ void main() {
     expect(h.state.bikeName, 'Kaali');
   });
 
+  testWidgets('bike details: the picture can take the bike\'s own colour, '
+      'and go back to its usual one', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: today);
+    final usual = h.state.bikeLook.paint;
+    expect(h.state.bikeColour, usual);
+
+    await h.tap(tester, find.text('Garage'));
+    await h.tap(tester, find.byTooltip('Edit bike details'));
+    await h.tap(tester, find.byTooltip('Yellow'));
+    expect(find.text('Yellow'), findsOneWidget);
+    await h.tap(tester, find.text('Save'));
+    final yellow = bikePaints.firstWhere((p) => p.$1 == 'Yellow').$2;
+    expect(h.state.bikePaint, yellow.toARGB32());
+    expect(h.state.bikeColour, yellow.toARGB32());
+
+    await h.tap(tester, find.byTooltip('Edit bike details'));
+    await h.tap(tester, find.byTooltip('Its usual colour'));
+    await h.tap(tester, find.text('Save'));
+    expect(h.state.bikePaint, isNull);
+    expect(h.state.bikeColour, usual);
+  });
+
   testWidgets('early in a month, Home offers last month\'s report until it '
       'is closed', (tester) async {
     final h = AppHarness();
@@ -124,10 +148,7 @@ void main() {
   testWidgets('the home-screen widget is told what Home shows', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester, today: today);
-    expect(h.bridge.widget, (
-      'Measuring…',
-      '2.4 L logged since your checkpoint',
-    ));
+    expect(h.bridge.widget, ('Measuring…', '2.4 L logged so far'));
 
     await h.acceptUnusual(tester);
     expect(h.bridge.widget, ('32.1 km/L', '29.5–35.2 km/L · Very good'));
@@ -151,8 +172,8 @@ void main() {
     // accuracy shows the range, not one number.
     await tester.pump();
     expect(find.text('34.7–64.0'), findsOneWidget);
-    expect(find.text('45.0'), findsOneWidget); // the middle, in "How"
-    expect(accuracyScale('Accuracy: Rough, 2.4'), findsOneWidget);
+    expect(find.text('34.7–64.0 km/L'), findsOneWidget); // this measurement
+    expect(accuracyScale('Accuracy: Rough'), findsOneWidget);
   });
 
   testWidgets('Back works everywhere: Settings, a form, and the system back '

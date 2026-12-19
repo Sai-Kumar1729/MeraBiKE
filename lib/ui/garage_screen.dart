@@ -58,9 +58,7 @@ class GarageScreen extends StatelessWidget {
           onAction: () => open(const ServiceFormScreen()),
         ),
         if (care.isEmpty)
-          const SurfaceCard(
-            child: Text('All care reminders are switched off.'),
-          )
+          const SurfaceCard(child: Text('All care reminders are switched off.'))
         else
           SurfaceCard(
             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -96,13 +94,14 @@ class GarageScreen extends StatelessWidget {
           action: 'Edit',
           onAction: () => open(const RemindersScreen()),
         ),
-        _Papers(state: state, papers: papers, onEdit: () => open(const RemindersScreen())),
+        _Papers(
+          state: state,
+          papers: papers,
+          onEdit: () => open(const RemindersScreen()),
+        ),
         const SectionHeader('Your record'),
         _Lifetime(state: state),
-        SectionHeader(
-          'Milestones',
-          action: null,
-        ),
+        SectionHeader('Milestones', action: null),
         _Milestones(milestones: earned),
       ],
     );
@@ -117,7 +116,6 @@ class _BikeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bike = state.bike!;
-    final current = state.analysis?.current;
     final odometer = state.currentOdometer;
     final since = state.bikeOwnedSince;
     final plate = state.bikeRegistration;
@@ -177,7 +175,13 @@ class _BikeCard extends StatelessWidget {
                 ),
             ],
           ),
-          const Center(child: BikeArt(width: 250)),
+          Center(
+            child: BikeArt(
+              width: 250,
+              look: state.bikeLook,
+              paint: Color(state.bikeColour),
+            ),
+          ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -187,21 +191,8 @@ class _BikeCard extends StatelessWidget {
                   label: 'km on the odometer',
                 ),
               ),
-              Expanded(
-                child: _BikeStat(
-                  value: current == null
-                      ? '–'
-                      : mileageFigure(
-                          current.kmpl,
-                          current.band,
-                          current.confidence,
-                        ),
-                  label: 'km/L, measured',
-                  color: current == null
-                      ? null
-                      : accuracyColor(current.confidence),
-                ),
-              ),
+              // The mileage itself lives on Home (owner, Dec 2026: no
+              // repeats).
               Expanded(
                 child: _BikeStat(
                   value: '${_plain(bike.tankLitres)} L',
@@ -276,13 +267,10 @@ class _Tag extends StatelessWidget {
 }
 
 class _BikeStat extends StatelessWidget {
-  const _BikeStat({required this.value, required this.label, this.color});
+  const _BikeStat({required this.value, required this.label});
 
   final String value;
   final String label;
-
-  /// The value's colour; the panel's text colour when null.
-  final Color? color;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -296,7 +284,7 @@ class _BikeStat extends StatelessWidget {
           style: figureStyle(
             24,
             weight: FontWeight.w700,
-            color: color ?? Palette.clusterText,
+            color: Palette.clusterText,
           ),
         ),
       ),
@@ -320,6 +308,9 @@ class _DetailsSheetState extends State<_DetailsSheet> {
   final _nickname = TextEditingController();
   final _plate = TextEditingController();
   DateTime? _since;
+
+  /// The colour picked for the picture; null is the model's usual one.
+  int? _paint;
   bool _loaded = false;
 
   @override
@@ -331,6 +322,7 @@ class _DetailsSheetState extends State<_DetailsSheet> {
     _nickname.text = state.bikeNickname ?? '';
     _plate.text = state.bikeRegistration ?? '';
     _since = state.bikeOwnedSince;
+    _paint = state.bikePaint;
   }
 
   @override
@@ -343,7 +335,16 @@ class _DetailsSheetState extends State<_DetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final since = _since;
-    return Padding(
+    final state = AppScope.of(context);
+    final look = state.bikeLook;
+    final paintName = _paint == null
+        ? 'Its usual colour'
+        : bikePaints
+                  .where((p) => p.$2.toARGB32() == _paint)
+                  .map((p) => p.$1)
+                  .firstOrNull ??
+              'Your colour';
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         Space.screen,
         0,
@@ -354,16 +355,12 @@ class _DetailsSheetState extends State<_DetailsSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Bike details',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text('Bike details', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
             'Only for you: none of this leaves the phone unless you sign in.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Brand.of(context).muted,
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Brand.of(context).muted),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -399,6 +396,54 @@ class _DetailsSheetState extends State<_DetailsSheet> {
               if (picked != null) setState(() => _since = picked);
             },
           ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              BikeBadge(
+                look: look,
+                paint: Color(_paint ?? look.paint),
+                width: 96,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Colour',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(
+                      paintName,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: Brand.of(context).muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _Swatch(
+                colour: Color(look.paint),
+                name: 'Its usual colour',
+                usual: true,
+                selected: _paint == null,
+                onTap: () => setState(() => _paint = null),
+              ),
+              for (final (name, colour) in bikePaints)
+                _Swatch(
+                  colour: colour,
+                  name: name,
+                  selected: _paint == colour.toARGB32(),
+                  onTap: () => setState(() => _paint = colour.toARGB32()),
+                ),
+            ],
+          ),
           const SizedBox(height: 20),
           BrandButton(
             label: 'Save',
@@ -408,11 +453,69 @@ class _DetailsSheetState extends State<_DetailsSheet> {
                 nickname: _nickname.text,
                 registration: _plate.text,
                 ownedSince: _since,
+                paint: _paint,
               );
               navigator.pop();
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One colour to tap for the bike's picture.
+class _Swatch extends StatelessWidget {
+  const _Swatch({
+    required this.colour,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+    this.usual = false,
+  });
+
+  final Color colour;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// The model's own colour: marked so it reads as "as it comes".
+  final bool usual;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = ThemeData.estimateBrightnessForColor(colour) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    return Tooltip(
+      message: name,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: name,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 24,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colour,
+              border: Border.all(
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : Brand.of(context).muted.withValues(alpha: 0.35),
+                width: selected ? 3 : 1,
+              ),
+            ),
+            child: selected
+                ? Icon(Icons.check, size: 20, color: ink)
+                : usual
+                ? Icon(Icons.auto_awesome, size: 16, color: ink)
+                : null,
+          ),
+        ),
       ),
     );
   }
@@ -604,7 +707,10 @@ class _Milestones extends StatelessWidget {
         runSpacing: gap,
         children: [
           for (final m in milestones)
-            SizedBox(width: width, child: _Badge(milestone: m)),
+            SizedBox(
+              width: width,
+              child: _Badge(milestone: m),
+            ),
         ],
       );
     },
@@ -634,7 +740,9 @@ class _Badge extends StatelessWidget {
             color: done ? brand.limeTint : brand.card,
             borderRadius: BorderRadius.circular(Radii.card - 4),
             border: Border.all(
-              color: done ? brand.accent.withValues(alpha: 0.3) : brand.hairline,
+              color: done
+                  ? brand.accent.withValues(alpha: 0.3)
+                  : brand.hairline,
             ),
           ),
           child: Column(
@@ -642,7 +750,9 @@ class _Badge extends StatelessWidget {
               Icon(
                 milestoneIcon(milestone.kind),
                 size: 28,
-                color: done ? brand.onLimeTint : brand.muted.withValues(alpha: 0.6),
+                color: done
+                    ? brand.onLimeTint
+                    : brand.muted.withValues(alpha: 0.6),
               ),
               const SizedBox(height: 8),
               Text(

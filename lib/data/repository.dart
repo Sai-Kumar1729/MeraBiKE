@@ -30,6 +30,10 @@ abstract final class SettingKeys {
   static const bikeRegistration = 'bikeRegistration';
   static const bikeOwnedSince = 'bikeOwnedSince';
 
+  /// The colour the rider gave their bike's picture, `#RRGGBB`; unset means
+  /// its model's usual colour.
+  static const bikePaint = 'bikePaint';
+
   /// 'system', 'light' or 'dark'.
   static const themeMode = 'themeMode';
 
@@ -48,6 +52,20 @@ abstract final class SettingKeys {
 
   /// 'yes' once the app tour has been finished or skipped.
   static const tourSeen = 'tourSeen';
+
+  // Sharing: off until the rider says yes (Settings → Sharing and privacy).
+
+  /// 'yes' or 'no': share mileage results (with [riderName]) for rankings.
+  static const shareResults = 'shareResults';
+
+  /// 'yes' or 'no': send app usage stats.
+  static const shareUsage = 'shareUsage';
+
+  /// The name the rider chose to be announced by on leaderboards.
+  static const riderName = 'riderName';
+
+  /// 'yes' once the rider answered the offer on Home (either way).
+  static const sharingAsked = 'sharingAsked';
 }
 
 /// Everything stored, as engine types. Entry ids are database ids as strings.
@@ -121,9 +139,7 @@ class MileageRepository {
     );
     if (record.id == 'new') return db.into(db.careRecords).insert(row);
     final id = int.parse(record.id);
-    await (db.update(
-      db.careRecords,
-    )..where((r) => r.id.equals(id))).write(row);
+    await (db.update(db.careRecords)..where((r) => r.id.equals(id))).write(row);
     return id;
   }
 
@@ -286,7 +302,9 @@ LogEntry _entryFromRow(LogRow row) => switch (row.kind) {
     pricePerLitre: row.pricePerLitre!,
     gaugeBars: row.gaugeBars,
     isFull: row.isFull,
-    isAnchor: row.isAnchor,
+    ranOut: row.ranOut,
+    justDropped: row.justDropped && row.gaugeBars != null,
+    pumpLitres: row.pumpLitres,
     grade: _grade(row.fuelGrade),
     note: row.note,
   ),
@@ -314,6 +332,9 @@ LogEntriesCompanion _entryCompanion(LogEntry entry) => switch (entry) {
     gaugeBars: Value(entry.gaugeBars),
     isFull: Value(entry.isFull),
     isAnchor: Value(entry.isAnchor),
+    ranOut: Value(entry.ranOut),
+    justDropped: Value(entry.justDropped),
+    pumpLitres: Value(entry.pumpLitres),
     fuelGrade: Value(entry.grade?.name),
     note: Value(entry.note),
   ),
@@ -326,6 +347,9 @@ LogEntriesCompanion _entryCompanion(LogEntry entry) => switch (entry) {
     gaugeBars: const Value(null),
     isFull: const Value(false),
     isAnchor: const Value(false),
+    ranOut: const Value(false),
+    justDropped: const Value(false),
+    pumpLitres: const Value(null),
     fuelGrade: const Value(null),
     note: Value(entry.note),
   ),

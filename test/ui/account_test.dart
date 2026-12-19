@@ -113,6 +113,10 @@ void main() {
     expect(find.text('Keep your data safe'), findsNothing);
 
     await h.logRefuel(tester, amount: '200', price: 106);
+    // One line at a time: the first-refuel milestone, then the nudge.
+    expect(find.text('Milestone: First refuel'), findsOneWidget);
+    expect(find.text('Keep your data safe'), findsNothing);
+    await h.tap(tester, find.text('Nice'));
     expect(find.text('Keep your data safe'), findsOneWidget);
 
     await h.tap(tester, find.byTooltip('Not now'));

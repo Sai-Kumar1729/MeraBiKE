@@ -68,7 +68,7 @@ void main() {
 
       // Upgraded all the way: 1 → 2 (fuel grade) → 3 (care records).
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 3);
+      expect(version.data.values.single, 5);
     });
   });
 

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../data/android_bridge.dart';
+import '../data/community.dart';
 import '../data/phone_notifier.dart';
 import '../data/backup.dart';
 import '../data/cloud_account.dart';
@@ -58,6 +59,8 @@ class AppState extends ChangeNotifier {
     this.bridge = const AndroidBridge(),
     this.cloud = const NoCloud(),
     this.notifier = const NoNotifier(),
+    this.community = const NoCommunity(),
+    this.usage = const NoUsageStats(),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -69,6 +72,12 @@ class AppState extends ChangeNotifier {
   final AndroidBridge bridge;
   final CloudAccount cloud;
   final PhoneNotifier notifier;
+
+  /// Shared mileage and the bike rankings (only with the rider's yes).
+  final CommunityService community;
+
+  /// App usage stats (only with the rider's yes).
+  final UsageStats usage;
   final DateTime Function() _clock;
 
   StoredData _data = const StoredData(
@@ -79,7 +88,10 @@ class AppState extends ChangeNotifier {
   );
   LogAnalysis? _analysis;
 
-  Bike? get bike => _data.bike;
+  /// The rider's bike, with its model's current expected range and maker's
+  /// gauge levels from the catalog ([withCatalogModel]).
+  Bike? get bike => _bike;
+  Bike? _bike;
   List<LogEntry> get log => _data.log;
   DateTime get today => _clock();
   int get refuelCount => log.whereType<RefuelEntry>().length;
@@ -207,6 +219,7 @@ class AppState extends ChangeNotifier {
   Future<void> saveCare(CareRecord record) async {
     await _repo.saveCare(record);
     await _changed();
+    track('care_logged', {'item': record.item.name});
   }
 
   Future<void> deleteCare(String id) async {
@@ -236,13 +249,27 @@ class AppState extends ChangeNotifier {
   DateTime? get bikeOwnedSince =>
       DateTime.tryParse(_setting(SettingKeys.bikeOwnedSince) ?? '');
 
+  /// How the app draws the bike: its model's look, or a plain commuter for
+  /// a bike that isn't listed.
+  BikeLook get bikeLook => bikeModel?.look ?? BikeLook.plain;
+
+  /// The colour the rider gave their bike (ARGB), or null for its model's
+  /// usual one.
+  int? get bikePaint => BikeLook.parsePaint(_setting(SettingKeys.bikePaint));
+
+  /// The colour the bike is drawn in.
+  int get bikeColour => bikePaint ?? bikeLook.paint;
+
   /// The bike's name for headings: its nickname, else its model.
   String get bikeName => bikeNickname ?? bike?.model ?? 'My bike';
 
+  /// Saves Garage's bike details; a null [paint] means the model's usual
+  /// colour.
   Future<void> saveBikeDetails({
     String? nickname,
     String? registration,
     DateTime? ownedSince,
+    int? paint,
   }) async {
     await _put(SettingKeys.bikeNickname, _nonEmpty(nickname?.trim()));
     await _put(
@@ -250,6 +277,10 @@ class AppState extends ChangeNotifier {
       _nonEmpty(registration?.trim().toUpperCase()),
     );
     await _put(SettingKeys.bikeOwnedSince, _isoDay(ownedSince));
+    await _put(
+      SettingKeys.bikePaint,
+      paint == null ? null : BikeLook.paintHex(paint),
+    );
     await _changed();
   }
 
@@ -265,6 +296,157 @@ class AppState extends ChangeNotifier {
       mode == ThemeMode.system ? null : mode.name,
     );
     await _changed();
+  }
+
+  // Sharing: mileage for the rankings, and app usage stats. Both are off
+  // until the rider says yes, and can be turned off (and what was shared
+  // deleted) at any time.
+
+  bool get sharingAvailable => community.isAvailable;
+  bool get sharesResults => _setting(SettingKeys.shareResults) == 'yes';
+  bool get sharesUsage => _setting(SettingKeys.shareUsage) == 'yes';
+  String? get riderName => _nonEmpty(_setting(SettingKeys.riderName));
+
+  /// Offered once on Home, after the rider's first result: there is then
+  /// something worth comparing.
+  bool get shouldOfferSharing =>
+      sharingAvailable &&
+      _setting(SettingKeys.sharingAsked) == null &&
+      latestResult != null;
+
+  /// Why the last share failed, to show in Sharing and privacy.
+  String? get sharingError => _sharingError;
+  String? _sharingError;
+  String? _lastShared;
+  Future<void>? _pendingShare;
+
+  /// The rider's choice, from the Home offer or Settings. Turning mileage
+  /// off deletes what was shared; turning usage off forgets this phone's
+  /// usage id.
+  Future<void> saveSharing({
+    required bool results,
+    required bool usageStats,
+    String? name,
+  }) => _saveSharing(
+    results: results,
+    usageStats: usageStats,
+    name: name,
+    withdrawIfStopped: true,
+  );
+
+  Future<void> _saveSharing({
+    required bool results,
+    required bool usageStats,
+    required String? name,
+    required bool withdrawIfStopped,
+  }) async {
+    final wasSharing = sharesResults && withdrawIfStopped;
+    await _put(SettingKeys.shareResults, results ? 'yes' : 'no');
+    await _put(SettingKeys.shareUsage, usageStats ? 'yes' : 'no');
+    await _put(SettingKeys.riderName, _nonEmpty(name?.trim()));
+    await _put(SettingKeys.sharingAsked, 'yes');
+    await usage.setEnabled(usageStats);
+    if (!usageStats) await usage.reset();
+    if (wasSharing && !results) await _withdrawShared();
+    _lastShared = null; // a new name or choice: share again
+    await _changed();
+  }
+
+  /// "Not now" on the Home offer: not asked again (Settings has it).
+  Future<void> dismissSharingOffer() async {
+    await _put(SettingKeys.sharingAsked, 'yes');
+    await load();
+  }
+
+  /// "Delete what I've shared": the mileage record goes (even if an earlier
+  /// attempt failed offline), and usage stats stop.
+  Future<void> deleteSharedData() async {
+    await _withdrawShared();
+    await _saveSharing(
+      results: false,
+      usageStats: false,
+      name: riderName,
+      withdrawIfStopped: false,
+    );
+  }
+
+  Future<void> _withdrawShared() async {
+    try {
+      await community.withdraw();
+      _sharingError = null;
+    } on CommunityException catch (e) {
+      _sharingError = e.message;
+    }
+    _lastShared = null;
+  }
+
+  /// Completes when the latest share has finished (tests wait on this).
+  Future<void> shared() => _pendingShare ?? Future.value();
+
+  /// Sends the rider's record when it changed. Saved locally first, like
+  /// the account copy; a failure is kept to show, not thrown.
+  Future<void> _shareResults() {
+    final bike = this.bike;
+    final analysis = this.analysis;
+    final name = riderName;
+    if (!sharingAvailable || !sharesResults || bike == null) {
+      return Future.value();
+    }
+    if (analysis == null || name == null) return Future.value();
+    final record = communityRecord(
+      name: name,
+      model: bike.model,
+      listed: bikeModel != null,
+      analysis: analysis,
+      log: log,
+    );
+    if (record == null) return Future.value();
+    final json = record.toJson();
+    final key = jsonEncode(json);
+    if (key == _lastShared) return Future.value();
+    _lastShared = key;
+    return _pendingShare = community
+        .share(json)
+        .then((_) => _sharingError = null)
+        .catchError((Object e) {
+          _sharingError = e is CommunityException ? e.message : '$e';
+          _lastShared = null; // try again on the next change
+          return null;
+        })
+        .whenComplete(notifyListeners);
+  }
+
+  /// The bike models in order of what their riders measure.
+  Future<ModelRanking> loadRankings() async {
+    final ranking = rankModels(
+      await community.modelStats([for (final m in catalog) m.model]),
+    );
+    if (_hasRankings != ranking.ranked.isNotEmpty) {
+      _hasRankings = ranking.ranked.isNotEmpty;
+      notifyListeners();
+    }
+    return ranking;
+  }
+
+  /// Whether any model is ranked yet: until then (or offline) Insights
+  /// doesn't offer the rankings, so the app never shows an empty or broken
+  /// screen. Checked at launch.
+  bool get rankingsReady => sharingAvailable && _hasRankings;
+  bool _hasRankings = false;
+
+  /// At launch: usage stats as the rider chose, their record shared if it
+  /// changed while the app was closed, and whether rankings have data.
+  Future<void> startSharing() async {
+    if (!sharingAvailable) return;
+    await usage.setEnabled(sharesUsage);
+    unawaited(_shareResults());
+    unawaited(loadRankings().then((_) {}, onError: (Object _) {}));
+  }
+
+  /// One usage event, sent only when the rider agreed to usage stats.
+  void track(String event, [Map<String, Object>? parameters]) {
+    if (!sharesUsage) return;
+    unawaited(usage.log(event, parameters).catchError((Object _) {}));
   }
 
   // The app tour.
@@ -407,9 +589,23 @@ class AppState extends ChangeNotifier {
   }
 
   /// Today's small fact from the log, if there is one.
+  /// Today's fact for Home. Not this month's spend: money lives in
+  /// Insights (owner, Dec 2026: no repeats).
   Discovery? get discovery => analysis == null
       ? null
-      : discoveryOfTheDay(discoveries(log, analysis!, today), today);
+      : discoveryOfTheDay([
+          for (final d in discoveries(log, analysis!, today))
+            if (d is! MonthSoFar) d,
+        ], today);
+
+  /// The one next-step tip for Home (idea C), when it would help.
+  NextStep? get nextStep {
+    final analysis = this.analysis;
+    final bike = this.bike;
+    return analysis == null || bike == null
+        ? null
+        : nextStepFor(analysis, bike, checkpointLevel);
+  }
 
   MonthReport? monthReportFor(int year, int month) =>
       analysis == null ? null : monthReport(log, analysis!, year, month);
@@ -453,6 +649,7 @@ class AppState extends ChangeNotifier {
     await _put(SettingKeys.insuranceExpiry, _isoDay(settings.insuranceExpiry));
     await _put(SettingKeys.pucExpiry, _isoDay(settings.pucExpiry));
     await _changed();
+    track('reminders_saved');
   }
 
   // Account.
@@ -582,7 +779,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    // A shared record belongs to the signed-in id: take it down first, and
+    // share it again under this phone's own id afterwards, so the rider
+    // doesn't count twice.
+    final resharing = sharesResults && sharingAvailable;
+    if (resharing) await _withdrawShared();
     await cloud.signOut();
+    if (resharing) unawaited(_shareResults());
     _inSync = false;
     _syncRun = null;
     _syncNumber = null;
@@ -644,6 +847,11 @@ class AppState extends ChangeNotifier {
     SettingKeys.phoneReminders,
     SettingKeys.notificationsAsked,
     SettingKeys.tourSeen,
+    // Consent is given on this phone, for this phone.
+    SettingKeys.shareResults,
+    SettingKeys.shareUsage,
+    SettingKeys.riderName,
+    SettingKeys.sharingAsked,
   };
 
   /// Same data, ignoring when each copy was made, the order of keys, the
@@ -676,7 +884,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     _data = await _repo.load();
-    final bike = _data.bike;
+    final stored = _data.bike;
+    final bike = _bike = stored == null
+        ? null
+        : withCatalogModel(stored, catalog);
     _analysis = bike == null
         ? null
         : analyzeLog(_data.log, bike, decisions: _data.decisions);
@@ -705,9 +916,18 @@ class AppState extends ChangeNotifier {
         .where((c) => c.end?.id == id && c.kmpl != null)
         .firstOrNull;
     if (result != null) {
+      track('refuel_logged', {'kind': 'result'});
+      track('result_shown', {
+        'accuracy': result.confidence.name,
+        'unusual': result.status == ChainStatus.flagged ? 'yes' : 'no',
+      });
       return NewResult(chain: result, previous: previous);
     }
-    if (analysis?.openChain?.start.id == id) return const MeasuringStarted();
+    if (analysis?.openChain?.start.id == id) {
+      track('refuel_logged', {'kind': 'checkpoint'});
+      return const MeasuringStarted();
+    }
+    track('refuel_logged', {'kind': 'top_up'});
     return const RefuelSaved();
   }
 
@@ -723,6 +943,7 @@ class AppState extends ChangeNotifier {
   Future<void> addService(ServiceEvent service) async {
     await _repo.insertEntry(service);
     await _changed();
+    track('service_logged');
   }
 
   Future<void> updateEntry(LogEntry entry) async {
@@ -768,6 +989,7 @@ class AppState extends ChangeNotifier {
   Future<void> _changed() async {
     await load();
     unawaited(_upload());
+    unawaited(_shareResults());
   }
 
   Future<void> _rememberFill(RefuelEntry entry) async {

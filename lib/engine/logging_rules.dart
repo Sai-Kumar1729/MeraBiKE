@@ -1,46 +1,37 @@
-/// Pure rules behind the logging screens: which refuels are checkpoints,
-/// where a missed refuel goes, and the rough km-left figure.
+/// Pure rules behind the logging screens: the rider's usual level, where a
+/// missed refuel goes, the rough km-left figure and the one next-step tip.
 library;
 
 import 'analysis.dart';
 import 'chain.dart';
+import 'gauge.dart';
 import 'models.dart';
 
-/// Whether a refuel is one of the rider's checkpoints (an anchor, in engine
-/// terms). The rider picks their [checkpoint] level once, at setup ("when it
-/// drops to 1 bar", or "I fill the tank full"); a refuel at that level is a
-/// checkpoint automatically, so riders never deal with anchors directly.
-bool isCheckpoint({
-  required AnchorLevel checkpoint,
-  required int? gaugeBars,
-  required bool isFull,
-}) => switch (checkpoint.kind) {
-  AnchorKind.full => isFull,
-  AnchorKind.prefill => !isFull && gaugeBars == checkpoint.bars,
-};
+/// Whether a bars reading is at the rider's [usual] level, so "just
+/// dropped" is ticked for it by default (the rider can untick it).
+bool isUsualLevel({required AnchorLevel usual, required int? gaugeBars}) =>
+    usual.kind == AnchorKind.prefill &&
+    gaugeBars != null &&
+    gaugeBars == usual.bars;
 
-/// What marking a new refuel as an anchor would do.
+/// What saving a new refuel would do to the measurements.
 enum AnchorEffect {
-  /// Gauge unknown (or no odometer): it cannot be an anchor.
+  /// No odometer or no gauge reading: it only adds fuel.
   notPossible,
 
   /// No chain is open: it starts one.
   startsChain,
 
-  /// Same level as the open chain: it closes it and starts the next.
+  /// It closes the open chain and starts the next.
   closesChain,
-
-  /// Different level from the open chain: it ends that chain with no result.
-  breaksChain,
 }
 
-/// [level] is null when the gauge is unknown.
-AnchorEffect anchorEffect(Chain? openChain, AnchorLevel? level) {
-  if (level == null) return AnchorEffect.notPossible;
-  if (openChain == null) return AnchorEffect.startsChain;
-  return openChain.level == level
-      ? AnchorEffect.closesChain
-      : AnchorEffect.breaksChain;
+/// [isAnchor]: the refuel has an odometer and a gauge reading.
+AnchorEffect anchorEffect(Chain? openChain, {required bool isAnchor}) {
+  if (!isAnchor) return AnchorEffect.notPossible;
+  return openChain == null
+      ? AnchorEffect.startsChain
+      : AnchorEffect.closesChain;
 }
 
 /// The chain a missed refuel on [date] most likely belongs to: the last chain
@@ -88,8 +79,7 @@ class KmLeftEstimate {
   /// True when there is no estimate yet and the fence's midpoint was used.
   final bool kmplIsModelGuess;
 
-  /// Fuel assumed in the tank at the anchor: bars × (tank ÷ bars), or the
-  /// full tank.
+  /// Fuel assumed in the tank at the anchor's reading (see [TankReading]).
   final double litresAtAnchor;
 
   /// The odometer reading the figure is valid for (the latest in the chain).
@@ -103,10 +93,8 @@ KmLeftEstimate? estimateKmLeft(LogAnalysis analysis, Bike bike) {
   final current = analysis.current;
   final kmpl =
       current?.kmpl ?? (bike.expectedKmplMin + bike.expectedKmplMax) / 2;
-  final atAnchor = chain.level.kind == AnchorKind.full
-      ? bike.tankLitres
-      : chain.level.bars! * bike.tankLitres / bike.gaugeBars;
-  final fuel = (atAnchor + chain.litres - chain.distanceKm! / kmpl).clamp(
+  final atAnchor = chain.startReading.litres;
+  final fuel = (atAnchor + chain.addedLitres - chain.distanceKm! / kmpl).clamp(
     0.0,
     bike.tankLitres,
   );
@@ -119,6 +107,32 @@ KmLeftEstimate? estimateKmLeft(LogAnalysis analysis, Bike bike) {
     litresAtAnchor: atAnchor,
     asOfOdometer: lastRead.odometer!,
   );
+}
+
+/// One plain suggestion for the next refuel (idea C). Shown only when it
+/// would clearly help, never as a rule.
+enum NextStep {
+  /// Filling to the top at the next refuel would lift the measurement in
+  /// progress a whole accuracy step above refuelling at the usual level.
+  fillToFull,
+}
+
+/// The tip for the measurement in progress, or null when none would help:
+/// no measurement open, the rider already fills to the top, or a full
+/// tank wouldn't lift the accuracy a step (Rough → Good → Very good).
+///
+/// Conservative: a Full reading also counts its own fill, which only
+/// sharpens it further; that is left out here.
+NextStep? nextStepFor(LogAnalysis analysis, Bike bike, AnchorLevel usual) {
+  final open = analysis.openChain;
+  if (open == null || usual.kind == AnchorKind.full) return null;
+  final atUsual = Confidence.forSpread(
+    open.projectedSpread(usualReadingUncertainty(usual, bike)),
+  );
+  final atFull = Confidence.forSpread(
+    open.projectedSpread(bike.fullUncertaintyLitres),
+  );
+  return atFull.index > atUsual.index ? NextStep.fillToFull : null;
 }
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);

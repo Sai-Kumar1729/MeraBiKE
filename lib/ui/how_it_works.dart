@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
+import '../engine/engine.dart';
 import 'format.dart';
 
-/// The whole method in five short points, for anyone curious.
+/// What to do, in five short points. What the rider does, never how the
+/// numbers are worked out (owner, Dec 2026).
 class HowItWorksScreen extends StatelessWidget {
   const HowItWorksScreen({super.key});
 
@@ -11,52 +13,57 @@ class HowItWorksScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final level = AppScope.of(context).checkpointLevel;
     final theme = Theme.of(context);
+    final sharpest = switch (level) {
+      AnchorLevel(kind: AnchorKind.full) =>
+        'Filling to the top gives the sharpest number.',
+      AnchorLevel(bars: 0) =>
+        'Refuelling just as the last bar goes gives the sharpest number.',
+      _ =>
+        'Refuelling just as it drops to ${levelLabel(level).toLowerCase()} '
+            'gives the sharpest number.',
+    };
     return Scaffold(
       appBar: AppBar(title: const Text('How MeraBiKE works')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          _Point(
-            icon: Icons.flag,
-            title: 'Checkpoints',
-            body:
-                'Refuel ${checkpointHabit(level)}. That moment is a '
-                'checkpoint: your tank is at the same level every time.',
-          ),
           const _Point(
             icon: Icons.local_gas_station,
-            title: 'Refuel as usual',
+            title: 'Log every refuel',
+            body: 'What you paid, any amount, any time. No full tank needed.',
+          ),
+          const _Point(
+            icon: Icons.local_gas_station_outlined,
+            title: 'The gauge before filling',
             body:
-                'Between checkpoints, refuel any amount, any time. Just log '
-                'what you paid.',
+                'Tap the bars it shows, with the bike upright. Ran out? '
+                'Say so: that helps too.',
           ),
           const _Point(
             icon: Icons.speed,
-            title: 'Your real mileage',
+            title: 'The odometer, whenever you can',
             body:
-                'At the next checkpoint the tank is back at the same level, '
-                'so the fuel you added is the fuel you used. MeraBiKE divides '
-                'the km you rode by it.',
+                'From your second reading, MeraBiKE shows your real mileage '
+                'and keeps it up to date.',
           ),
-          const _Point(
+          _Point(
             icon: Icons.verified_outlined,
-            title: 'Honest accuracy',
+            title: 'A range first, then one number',
             body:
-                'Fuel gauges are never exact, so you get a range, like 32–35 '
-                'km/L. The more fuel a measurement covers, the tighter the '
-                'range gets.',
+                'Fuel gauges are never exact, so you start with a range, '
+                'like 32–35 km/L. It narrows as you log. $sharpest',
           ),
           const _Point(
             icon: Icons.build_outlined,
             title: 'Services',
             body:
-                'Log your services. Results from before and after a service '
-                'are kept apart.',
+                'Log your services. Mileage from before and after a service '
+                'is kept apart.',
           ),
           const SizedBox(height: 8),
           Text(
-            'Tip: read the gauge with the bike upright, right as the bar '
-            'disappears.',
+            'Forgot to log a refuel? Add it from History: a missing refuel '
+            'makes the mileage look better than it is.',
             style: theme.textTheme.bodySmall,
           ),
         ],

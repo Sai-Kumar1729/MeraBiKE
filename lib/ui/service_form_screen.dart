@@ -125,7 +125,10 @@ class _ServiceFormScreenState extends State<ServiceFormScreen> {
             ),
             if (!editing) ...[
               const SizedBox(height: 20),
-              Text('Also done at this service', style: theme.textTheme.titleMedium),
+              Text(
+                'Also done at this service',
+                style: theme.textTheme.titleMedium,
+              ),
               Text(
                 'Ticked items restart their Bike care countdown.',
                 style: theme.textTheme.bodySmall?.copyWith(color: brand.muted),

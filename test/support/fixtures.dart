@@ -25,7 +25,7 @@ List<RefuelEntry> ownerLog() {
     amount: amount,
     pricePerLitre: 116,
     gaugeBars: bars,
-    isAnchor: checkpoint,
+    justDropped: checkpoint,
   );
 
   return [

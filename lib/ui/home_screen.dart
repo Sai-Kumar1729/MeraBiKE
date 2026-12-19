@@ -2,18 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'bike_art.dart';
 import 'components.dart';
 import 'format.dart';
 import 'instruments.dart';
 import 'month_report_screen.dart';
 import 'share_card.dart';
+import 'sharing_screen.dart';
 import 'sign_in_screen.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
 /// The cluster: where the rider is (just started, measuring, or a result)
-/// on one graphite panel, then only what matters today: money, anything
-/// due, one small discovery. No warnings on a first open.
+/// on one graphite panel, then at most ONE line: the thing that matters
+/// most today (owner, Dec 2026: no repeats, no clutter). Money lives in
+/// Insights, the bike in Garage.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -45,18 +48,14 @@ class HomeScreen extends StatelessWidget {
     final fresh = state.newMilestones.firstOrNull;
     final report = state.pendingReport;
     final discovery = state.discovery;
-    final hasRefuels = state.refuelCount > 0;
+    final tip = state.nextStep;
 
+    // In priority order; only the first is shown. Papers (insurance, PUC,
+    // service) are urgent. Short-lived news (a milestone, last month's
+    // report) closes with one tap, so it goes before what stays until the
+    // rider acts (an unusual result, the offers, bike care), or it could
+    // never be seen.
     final lines = <Widget>[
-      if (fresh != null) _MilestoneLine(milestone: fresh, state: state),
-      if (unusual)
-        AttentionRow(
-          icon: Icons.help_outline_rounded,
-          tone: Tone.caution,
-          title: 'One measurement looks unusual',
-          subtitle: 'Take a quick look; it may be a missed refuel.',
-          onTap: onOpenHistory,
-        ),
       if (state.syncConflict != null)
         AttentionRow(
           icon: Icons.sync_problem_rounded,
@@ -65,36 +64,37 @@ class HomeScreen extends StatelessWidget {
           subtitle: 'Choose which to keep in Settings.',
           onTap: onOpenSettings,
         ),
-      if (state.showSignInNudge) _SignInNudge(state: state),
-      for (final reminder in due)
+      ?_dueLine(context, due, const []),
+      if (fresh != null) _MilestoneLine(milestone: fresh, state: state),
+      if (report != null) _ReportLine(report: report, state: state),
+      if (unusual)
         AttentionRow(
-          icon: Icons.event_rounded,
-          tone: reminder.state == DueState.overdue
-              ? Tone.attention
-              : Tone.caution,
-          title: reminderTitle(reminder.kind),
-          subtitle: reminderDetail(context, reminder),
-          onTap: onOpenGarage,
+          icon: Icons.help_outline_rounded,
+          tone: Tone.caution,
+          title: 'One measurement looks unusual',
+          subtitle: 'Take a quick look; it may be a missed refuel.',
+          onTap: onOpenHistory,
         ),
-      for (final status in care)
-        AttentionRow(
-          icon: careIcon(status.item),
-          tone: status.state == DueState.overdue
-              ? Tone.attention
-              : Tone.caution,
-          title: careTitle(status.item),
-          subtitle: careDetail(status),
-          onTap: onOpenGarage,
+      if (state.shouldOfferSharing) _SharingOffer(state: state),
+      if (state.showSignInNudge) _SignInNudge(state: state),
+      ?_dueLine(context, const [], care),
+      if (tip == NextStep.fillToFull)
+        const AttentionRow(
+          icon: Icons.lightbulb_outline_rounded,
+          tone: Tone.positive,
+          title: 'Tip: fill to the top next time',
+          subtitle: 'A full tank gives a sharper number. Only if it suits you.',
         ),
       if (kmLeft != null)
         AttentionRow(
           icon: Icons.route_rounded,
           tone: Tone.positive,
           title: 'Range left: about ${(kmLeft.kmLeft / 10).round() * 10} km',
-          subtitle: 'A rough guess. Tap to see how it is worked out.',
-          onTap: () => _explainRange(context, kmLeft),
+          subtitle:
+              'As of your last odometer reading. A rough guide, '
+              'not a reason to skip the pump.',
         ),
-      if (report != null) _ReportLine(report: report, state: state),
+      if (discovery != null) _DiscoveryCard(discovery: discovery),
     ];
 
     return ListView(
@@ -111,7 +111,13 @@ class HomeScreen extends StatelessWidget {
           child: current != null
               ? _ResultPanel(estimate: current, next: open, state: state)
               : open != null
-              ? _MeasuringPanel(chain: open, level: state.checkpointLevel)
+              ? _MeasuringPanel(
+                  chain: open,
+                  endUncertainty: usualReadingUncertainty(
+                    state.checkpointLevel,
+                    state.bike!,
+                  ),
+                )
               : _StartPanel(
                   level: state.checkpointLevel,
                   gaugeBars: state.bike!.gaugeBars,
@@ -119,51 +125,58 @@ class HomeScreen extends StatelessWidget {
                   afterService: analysis.periods.length > 1,
                 ),
         ),
-        if (hasRefuels) ...[
+        if (lines.isNotEmpty) ...[
           const SizedBox(height: Space.md),
-          Entrance(
-            delay: const Duration(milliseconds: 80),
-            child: _MoneyRow(state: state),
-          ),
-        ],
-        if (lines.isNotEmpty) ...[const SizedBox(height: Space.md), ...lines],
-        if (discovery != null) ...[
-          const SizedBox(height: Space.xs),
-          _DiscoveryCard(discovery: discovery),
+          Entrance(delay: const Duration(milliseconds: 80), child: lines.first),
         ],
       ],
     );
   }
 
-  void _explainRange(
+  /// Everything due as one line: the item itself when there's one, else
+  /// how many and which.
+  AttentionRow? _dueLine(
     BuildContext context,
-    KmLeftEstimate e,
-  ) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'About ${(e.kmLeft / 10).round() * 10} km left',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'From ${e.fuelLitres.toStringAsFixed(1)} L of fuel left at '
-            '${kmpl(e.kmplUsed)} km/L'
-            '${e.kmplIsModelGuess ? ' (typical for your bike until your own result arrives)' : ''}'
-            ', as of your last odometer reading (${km(e.asOfOdometer)}). '
-            'Fuel gauges aren\'t exact, so treat it as a guide, not a '
-            'reason to skip the pump.',
-          ),
-        ],
-      ),
-    ),
-  );
+    List<ReminderStatus> due,
+    List<CareStatus> care,
+  ) {
+    final count = due.length + care.length;
+    if (count == 0) return null;
+    final overdue = [
+      ...due.map((r) => r.state),
+      ...care.map((s) => s.state),
+    ].contains(DueState.overdue);
+    final tone = overdue ? Tone.attention : Tone.caution;
+    if (count == 1) {
+      if (due.firstOrNull case final reminder?) {
+        return AttentionRow(
+          icon: Icons.event_rounded,
+          tone: tone,
+          title: reminderTitle(reminder.kind),
+          subtitle: reminderDetail(context, reminder),
+          onTap: onOpenGarage,
+        );
+      }
+      final status = care.single;
+      return AttentionRow(
+        icon: careIcon(status.item),
+        tone: tone,
+        title: careTitle(status.item),
+        subtitle: careDetail(status),
+        onTap: onOpenGarage,
+      );
+    }
+    return AttentionRow(
+      icon: Icons.event_rounded,
+      tone: tone,
+      title: '$count things due',
+      subtitle: [
+        for (final r in due) reminderTitle(r.kind),
+        for (final s in care) careTitle(s.item),
+      ].join(', '),
+      onTap: onOpenGarage,
+    );
+  }
 }
 
 class _Header extends StatelessWidget {
@@ -176,8 +189,16 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final brand = Brand.of(context);
     final theme = Theme.of(context);
+    // The bike's own picture at the top left (owner, Dec 2026), its name
+    // beside it.
     return Row(
       children: [
+        BikeBadge(
+          look: state.bikeLook,
+          paint: Color(state.bikeColour),
+          width: 92,
+        ),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,7 +211,7 @@ class _Header extends StatelessWidget {
                 state.bikeName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.headlineSmall,
+                style: theme.textTheme.titleLarge,
               ),
             ],
           ),
@@ -205,7 +226,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Before the first checkpoint: what to do, on the bike's own gauge.
+/// Before the first measurement: what to do, on the bike's own gauge.
 class _StartPanel extends StatelessWidget {
   const _StartPanel({
     required this.level,
@@ -223,12 +244,11 @@ class _StartPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final when = level.kind == AnchorKind.full
-        ? 'Fill the tank full'
-        : 'Refuel when your gauge drops to ${levelLabel(level)}';
-    final again = level.kind == AnchorKind.full
-        ? 'Fill it full again'
-        : 'Refuel at ${levelLabel(level)} again';
+    final tip = level.kind == AnchorKind.full
+        ? 'Filling to full whenever you can gives the sharpest number.'
+        : 'Refuelling just as it drops to '
+              '${levelLabel(level).toLowerCase()} gives the sharpest number. '
+              'Any other time works too.';
     return ClusterPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,12 +269,19 @@ class _StartPanel extends StatelessWidget {
           const SizedBox(height: 18),
           CheckpointGauge(level: level, gaugeBars: gaugeBars),
           const SizedBox(height: 18),
-          _Step(number: 1, text: '$when. That is your first checkpoint.'),
+          const _Step(
+            number: 1,
+            text:
+                'Log every refuel: what you paid and the gauge before '
+                'filling.',
+          ),
           const _Step(
             number: 2,
-            text: 'Ride as usual. Refuel any amount; just log what you paid.',
+            text:
+                'Add the odometer reading whenever you can. From the second '
+                'one, your mileage appears!',
           ),
-          _Step(number: 3, text: '$again. Your mileage appears!'),
+          _Step(number: 3, text: tip),
           const SizedBox(height: 8),
           BrandButton(
             label: 'Log a refuel',
@@ -308,17 +335,20 @@ class _Step extends StatelessWidget {
   );
 }
 
-/// The first measurement in progress: litres logged, against the marks
-/// where accuracy turns Good and Very good.
+/// The first measurement in progress: how sure it would be if it ended now,
+/// against the marks where accuracy turns Good and Very good.
 class _MeasuringPanel extends StatelessWidget {
-  const _MeasuringPanel({required this.chain, required this.level});
+  const _MeasuringPanel({required this.chain, required this.endUncertainty});
 
   final Chain chain;
-  final AnchorLevel level;
+
+  /// The next reading is assumed to be at the rider's usual moment.
+  final double endUncertainty;
 
   @override
   Widget build(BuildContext context) {
     final distance = chain.distanceKm;
+    final spread = chain.projectedSpread(endUncertainty);
     return ClusterPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,7 +356,7 @@ class _MeasuringPanel extends StatelessWidget {
           Row(
             children: [
               MeasureRing(
-                litres: chain.litres,
+                spread: spread,
                 size: 124,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -366,8 +396,7 @@ class _MeasuringPanel extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Since your checkpoint on '
-                      '${date(context, chain.start.date)}'
+                      'Since ${date(context, chain.start.date)}'
                       '${distance != null && distance > 0 ? ' · ${km(distance)} so far' : ''}',
                       style: const TextStyle(
                         color: Palette.clusterMuted,
@@ -381,12 +410,12 @@ class _MeasuringPanel extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-          _AccuracyLadder(litres: chain.litres),
+          _AccuracyLadder(spread: spread),
           const SizedBox(height: 14),
-          Text(
-            'Your mileage appears when you refuel at '
-            '${levelLabel(level)} again.',
-            style: const TextStyle(
+          const Text(
+            'Your mileage appears the next time you add the odometer and '
+            'gauge.',
+            style: TextStyle(
               color: Palette.clusterText,
               fontSize: 14.5,
               height: 1.35,
@@ -398,20 +427,18 @@ class _MeasuringPanel extends StatelessWidget {
   }
 }
 
-/// Rough → Good at 4 L → Very good above 8 L, with where the rider is.
+/// Rough → Good → Very good, with where the measurement would land now.
 class _AccuracyLadder extends StatelessWidget {
-  const _AccuracyLadder({required this.litres});
+  const _AccuracyLadder({required this.spread});
 
-  final double litres;
+  final double? spread;
 
   @override
   Widget build(BuildContext context) {
-    final now = Confidence.forLitres(litres);
+    final now = Confidence.forSpread(spread);
     final next = switch (now) {
-      Confidence.low =>
-        'Good from ${Confidence.mediumFromLitres.toStringAsFixed(0)} L',
-      Confidence.medium =>
-        'Very good above ${Confidence.highAboveLitres.toStringAsFixed(0)} L',
+      Confidence.low => 'Keep logging to sharpen it',
+      Confidence.medium => 'Nearly Very good',
       Confidence.high => 'As good as it gets',
     };
     return Wrap(
@@ -484,11 +511,11 @@ class _ResultPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          AccuracyScale(litres: estimate.litres),
+          AccuracyScale(spread: estimate.spread),
           const SizedBox(height: 12),
           if (!single) ...[
             Text(
-              singleFigureNote(estimate.litres),
+              singleFigureNote(estimate.confidence),
               style: const TextStyle(
                 color: Palette.clusterText,
                 fontSize: 13.5,
@@ -527,68 +554,28 @@ class _ResultPanel extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             ThinProgress(
-              value: next.litres / Confidence.highAboveLitres,
+              value:
+                  (Confidence.precision(
+                            next.projectedSpread(
+                              usualReadingUncertainty(
+                                state.checkpointLevel,
+                                state.bike!,
+                              ),
+                            ),
+                          ) /
+                          Confidence.precision(Confidence.veryGoodSpread))
+                      .clamp(0.0, 1.0),
               color: Palette.lime,
               track: Palette.clusterTrack,
             ),
             const SizedBox(height: 6),
-            Text(
-              'Completes at your next ${levelLabel(state.checkpointLevel)} refuel.',
-              style: const TextStyle(
-                color: Palette.clusterMuted,
-                fontSize: 12.5,
-              ),
+            const Text(
+              'Completes the next time you add the odometer and gauge.',
+              style: TextStyle(color: Palette.clusterMuted, fontSize: 12.5),
             ),
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Money at a glance: this month, and what a kilometre costs.
-class _MoneyRow extends StatelessWidget {
-  const _MoneyRow({required this.state});
-
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cost = state.rupeesPerKm;
-    final fills = [
-      for (final r in state.log.whereType<RefuelEntry>())
-        if (r.date.year == state.today.year &&
-            r.date.month == state.today.month)
-          r,
-    ].length;
-    final price = state.lastPricePerLitre;
-    return Row(
-      children: [
-        Expanded(
-          child: StatTile(
-            icon: Icons.account_balance_wallet_outlined,
-            label: 'This month',
-            value: rupeesWhole(state.spendThisMonth),
-            caption: fills == 1 ? '1 refuel' : '$fills refuels',
-          ),
-        ),
-        const SizedBox(width: Space.md),
-        Expanded(
-          child: cost != null
-              ? StatTile(
-                  icon: Icons.route_outlined,
-                  label: 'Fuel cost',
-                  value: costRange(cost),
-                  caption: 'per km',
-                )
-              : StatTile(
-                  icon: Icons.local_gas_station_outlined,
-                  label: 'Last price',
-                  value: price == null ? '–' : rupees(price),
-                  caption: 'per litre',
-                ),
-        ),
-      ],
     );
   }
 }
@@ -676,6 +663,31 @@ class _ReportLine extends StatelessWidget {
       tooltip: 'Close the report',
       icon: const Icon(Icons.close_rounded),
       onPressed: () => state.dismissReport(report),
+    ),
+  );
+}
+
+/// Asked once, after the first result: sharing is off until the rider says
+/// yes on the next screen.
+class _SharingOffer extends StatelessWidget {
+  const _SharingOffer({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) => AttentionRow(
+    icon: Icons.leaderboard_outlined,
+    tone: Tone.positive,
+    title: 'How does your bike compare?',
+    subtitle: 'Share your mileage to put your bike in the rankings.',
+    onTap: () => Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const SharingScreen()),
+    ),
+    trailing: IconButton(
+      tooltip: 'Not now',
+      icon: const Icon(Icons.close_rounded),
+      onPressed: state.dismissSharingOffer,
     ),
   );
 }

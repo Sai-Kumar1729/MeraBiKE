@@ -35,9 +35,12 @@ void main() {
       );
       expect(of(MilestoneKind.firstResult).achievedOn, DateTime(2026, 1, 4));
       expect(of(MilestoneKind.fiveRefuels).achievedOn, DateTime(2026, 1, 6));
-      // 4 L + 4 L is not more than 8 L: not yet "very good".
-      expect(of(MilestoneKind.veryGoodAccuracy).achieved, isFalse);
-      expect(of(MilestoneKind.veryGoodAccuracy).progress, 1.0);
+      // 4 L, then 4 L more back to back: ±0.71 L on 8 L is ±8.9%, so the
+      // second result makes it Very good.
+      expect(
+        of(MilestoneKind.veryGoodAccuracy).achievedOn,
+        DateTime(2026, 1, 6),
+      );
       expect(of(MilestoneKind.thousandKm).progress, closeTo(0.45, 1e-9));
       expect(of(MilestoneKind.firstCare).achieved, isFalse);
       expect(of(MilestoneKind.twentyFiveRefuels).progress, 8 / 25);
@@ -122,12 +125,24 @@ void main() {
     test(
       'the what-if uses the rider\'s own best, only when clearly better',
       () {
-        // Full-tank checkpoints keep the ranges narrow: 42 then 59 km/L.
+        // Full-tank anchors keep the ranges narrow: 42 then 59 km/L. Such a
+        // jump is Unusual against the rider's own mileage, so the rider has
+        // confirmed it.
         final b = LogBuilder()
           ..fullAnchor('a', odo: 1000, amount: 500)
           ..fullAnchor('c', odo: 1420, amount: 1000) // 420 km / 10 L
           ..fullAnchor('e', odo: 2010, amount: 1000); // 590 km / 10 L
-        final analysis = analyzeLog(b.entries, testBike);
+        final analysis = analyzeLog(
+          b.entries,
+          testBike,
+          decisions: const [
+            ChainDecision(
+              startEntryId: 'c',
+              endEntryId: 'e',
+              kind: ChainDecisionKind.accept,
+            ),
+          ],
+        );
         final current = analysis.current!;
         final whatIf = bestResultWhatIf(
           analysis: analysis,

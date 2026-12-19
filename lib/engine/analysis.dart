@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'chain.dart';
 import 'estimate.dart';
+import 'gauge.dart';
 import 'models.dart';
 
 /// Something in the log worth a look. The analysis still runs.
@@ -95,6 +96,10 @@ class LogAnalysis {
 
 /// Analyses [log], which must be in the order things happened (storage owns
 /// the ordering). [decisions] are the user's accept/discard answers.
+///
+/// Every anchor (a refuel with an odometer and a gauge reading) ends the
+/// open chain and starts the next; the two levels need not match. A service
+/// ends the open chain without a result.
 LogAnalysis analyzeLog(
   List<LogEntry> log,
   Bike bike, {
@@ -120,7 +125,7 @@ LogAnalysis analyzeLog(
     switch (entry) {
       case final ServiceEvent service:
         if (draft != null) {
-          emit(draft.broken(BreakReason.service, service));
+          emit(draft.broken(service));
           draft = null;
         }
         periods.add(
@@ -135,15 +140,16 @@ LogAnalysis analyzeLog(
           unchained.add(refuel);
         }
       case final RefuelEntry anchor:
-        final level = AnchorLevel.of(anchor);
         if (draft != null) {
           emit(
-            draft.level == level
-                ? draft.close(anchor, decisions)
-                : draft.broken(BreakReason.levelChanged, anchor),
+            draft.close(
+              anchor,
+              decisions,
+              ownMileage: overallEstimate(periodChains),
+            ),
           );
         }
-        draft = _Draft(anchor, level, bike, odometers);
+        draft = _Draft(anchor, bike, odometers);
     }
   }
   if (draft != null) emit(draft.open());
@@ -158,68 +164,84 @@ LogAnalysis analyzeLog(
   );
 }
 
+/// How far beyond the rider's own range (as a share of it) a result must be
+/// before it is Unusual for them: real mileage varies from fill to fill.
+const double ownMileageMargin = 0.10;
+
 /// A chain being walked: its start anchor plus every refuel since.
 class _Draft {
-  _Draft(this.start, this.level, this.bike, this.odometers) : refuels = [start];
+  _Draft(this.start, this.bike, this.odometers)
+    : startReading = TankReading.of(start, bike)!,
+      refuels = [start];
 
   final RefuelEntry start;
-  final AnchorLevel level;
+  final TankReading startReading;
   final Bike bike;
 
   /// Rollover-corrected odometer of every entry that has a reading.
   final Map<LogEntry, int> odometers;
   final List<RefuelEntry> refuels;
 
-  bool get _isFull => level.kind == AnchorKind.full;
-
-  /// Two readings per chain (start and end), each ± the per-reading U.
-  double get _uncertainty =>
-      math.sqrt2 *
-      (_isFull ? bike.fullUncertaintyLitres : bike.prefillUncertaintyLitres);
-
   int _distanceTo(RefuelEntry entry) => odometers[entry]! - odometers[start]!;
+
+  /// A FULL start is known after its own fill, so that fill isn't counted.
+  List<RefuelEntry> get _countedSoFar =>
+      startReading.afterFill ? refuels.sublist(1) : refuels;
 
   Chain open() => _unfinished(ChainStatus.open, null, null);
 
-  Chain broken(BreakReason reason, LogEntry by) =>
-      _unfinished(ChainStatus.broken, reason, by);
+  Chain broken(ServiceEvent by) =>
+      _unfinished(ChainStatus.broken, BreakReason.service, by);
 
-  /// An open chain, or one broken before reaching a same-level anchor.
+  /// An open chain, or one a service broke.
   Chain _unfinished(ChainStatus status, BreakReason? reason, LogEntry? by) {
-    final counted = _isFull ? refuels.sublist(1) : refuels;
+    final counted = _countedSoFar;
+    final added = _sumLitres(counted);
     final lastRead = refuels.lastWhere((r) => r.odometer != null);
     return Chain(
       status: status,
-      level: level,
       start: start,
+      startReading: startReading,
       end: null,
       refuels: refuels,
       countedFills: counted,
-      litres: _sumLitres(counted),
+      addedLitres: added,
+      litres: added,
       distanceKm: _distanceTo(lastRead),
-      uncertaintyLitres: _uncertainty,
+      uncertaintyLitres: startReading.uncertaintyLitres,
       breakReason: reason,
       brokenBy: by,
     );
   }
 
-  Chain close(RefuelEntry end, List<ChainDecision> decisions) {
+  /// Ends the chain at [end]. [ownMileage] is the rider's estimate in this
+  /// service period before it, for the own-mileage check.
+  Chain close(
+    RefuelEntry end,
+    List<ChainDecision> decisions, {
+    OverallEstimate? ownMileage,
+  }) {
+    final endReading = TankReading.of(end, bike)!;
     final all = [...refuels, end];
-    // PRE-FILL: the start fill is counted; the end fill starts the next chain.
-    // FULL: the start fill only topped up to the anchor level; the end fill
-    // is counted.
-    final counted = _isFull ? all.sublist(1) : refuels;
-    final litres = _sumLitres(counted);
+    // Counted: the fills after the start's known moment and before the end's.
+    final counted = [..._countedSoFar, if (endReading.afterFill) end];
+    final added = _sumLitres(counted);
+    final litres = added + startReading.litres - endReading.litres;
     final distance = _distanceTo(end);
-    final u = _uncertainty;
+    final u = math.sqrt(
+      startReading.uncertaintyLitres * startReading.uncertaintyLitres +
+          endReading.uncertaintyLitres * endReading.uncertaintyLitres,
+    );
 
     Chain withoutResult(BreakReason reason) => Chain(
       status: ChainStatus.broken,
-      level: level,
       start: start,
+      startReading: startReading,
       end: end,
+      endReading: endReading,
       refuels: all,
       countedFills: counted,
+      addedLitres: added,
       litres: litres,
       distanceKm: distance,
       uncertaintyLitres: u,
@@ -227,14 +249,42 @@ class _Draft {
       brokenBy: end,
     );
     if (distance <= 0) return withoutResult(BreakReason.odometerNotIncreasing);
-    if (litres <= 0) return withoutResult(BreakReason.noFuelCounted);
+    if (litres <= 0) return withoutResult(BreakReason.noFuelBurned);
 
     final kmpl = distance / litres;
-    final plausibility = kmpl < bike.expectedKmplMin
-        ? Plausibility.belowRange
-        : kmpl > bike.expectedKmplMax
-        ? Plausibility.aboveRange
-        : Plausibility.inRange;
+    final band = KmplBand.from(
+      distanceKm: distance,
+      litres: litres,
+      uncertaintyLitres: u,
+    );
+    // Unusual only when the WHOLE range is outside the expected range: the
+    // bike model's, until the rider's own mileage is Very good; from then on
+    // their own (widened for honest ride-to-ride differences: traffic,
+    // pillion, highway), which replaces the model's. This bike's evidence
+    // beats a guess for every bike of the model, so a bike that really is
+    // thirstier than most is questioned once, not on every measurement.
+    final Plausibility plausibility;
+    final FlagBasis? basis;
+    final own = ownMileage != null && ownMileage.confidence == Confidence.high
+        ? ownMileage.band
+        : null;
+    if (own != null) {
+      plausibility = band.isAbove(own.high! * (1 + ownMileageMargin))
+          ? Plausibility.aboveRange
+          : band.isBelow(own.low * (1 - ownMileageMargin))
+          ? Plausibility.belowRange
+          : Plausibility.inRange;
+      basis = plausibility == Plausibility.inRange
+          ? null
+          : FlagBasis.ownMileage;
+    } else {
+      plausibility = band.isAbove(bike.expectedKmplMax)
+          ? Plausibility.aboveRange
+          : band.isBelow(bike.expectedKmplMin)
+          ? Plausibility.belowRange
+          : Plausibility.inRange;
+      basis = plausibility == Plausibility.inRange ? null : FlagBasis.bikeModel;
+    }
     final decision = _decisionFor(decisions, start.id, end.id);
     final status = switch (decision) {
       ChainDecisionKind.discard => ChainStatus.discarded,
@@ -244,21 +294,20 @@ class _Draft {
     };
     return Chain(
       status: status,
-      level: level,
       start: start,
+      startReading: startReading,
       end: end,
+      endReading: endReading,
       refuels: all,
       countedFills: counted,
+      addedLitres: added,
       litres: litres,
       distanceKm: distance,
       uncertaintyLitres: u,
       kmpl: kmpl,
-      band: KmplBand.from(
-        distanceKm: distance,
-        litres: litres,
-        uncertaintyLitres: u,
-      ),
+      band: band,
       plausibility: plausibility,
+      flagBasis: basis,
       decision: decision,
     );
   }

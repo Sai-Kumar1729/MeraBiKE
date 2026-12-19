@@ -108,12 +108,16 @@ class AmountField extends StatelessWidget {
     required this.onChanged,
     this.quickAmounts = defaultQuickAmounts,
     this.focusNode,
+    this.pumpLitres,
   });
 
   static const defaultQuickAmounts = [100, 200, 300, 500];
 
   final TextEditingController controller;
   final double? pricePerLitre;
+
+  /// The litres the pump showed, when typed: shown instead of the estimate.
+  final double? pumpLitres;
   final VoidCallback onChanged;
   final List<int> quickAmounts;
   final FocusNode? focusNode;
@@ -122,7 +126,10 @@ class AmountField extends StatelessWidget {
   Widget build(BuildContext context) {
     final amount = parseDecimal(controller.text);
     final price = pricePerLitre;
-    final litres = amount != null && price != null && price > 0
+    final pump = pumpLitres;
+    final litres = pump != null
+        ? '${pump.toStringAsFixed(2)} L, from the pump'
+        : amount != null && price != null && price > 0
         ? '≈ ${(amount / price).toStringAsFixed(2)} L at ${rupees(price)}/L'
         : 'Tap an amount or type any amount.';
     final scheme = Theme.of(context).colorScheme;

@@ -1,35 +1,32 @@
 /// Engine outputs. Chains are computed from the log on demand, never stored.
 library;
 
+import 'dart:math' as math;
+
+import 'gauge.dart';
 import 'models.dart';
 
-/// How an anchor pins the tank level.
+/// How a reading pins the tank level.
 enum AnchorKind {
-  /// Gauge bars read BEFORE filling. The start anchor's fill is counted; the
-  /// end anchor's fill is not (it starts the next chain).
+  /// Gauge bars read BEFORE filling.
   prefill,
 
-  /// Filled to the neck. The start anchor's fill is not counted; the end
-  /// anchor's fill is.
+  /// Filled to the neck: known AFTER filling.
   full,
 }
 
-/// The tank level an anchor stands for. A chain closes only at an equal level.
+/// The rider's usual refuel level ("when it drops to 1 bar", or "I fill the
+/// tank full"). Readings at it are taken as "just dropped" by default.
 class AnchorLevel {
   const AnchorLevel.full() : kind = AnchorKind.full, bars = null;
   const AnchorLevel.bars(int this.bars) : kind = AnchorKind.prefill;
-
-  /// The level of an anchor refuel.
-  factory AnchorLevel.of(RefuelEntry anchor) => anchor.isFull
-      ? const AnchorLevel.full()
-      : AnchorLevel.bars(anchor.gaugeBars!);
 
   final AnchorKind kind;
 
   /// Bars read before filling; null for [AnchorKind.full].
   final int? bars;
 
-  /// For storing the rider's checkpoint level: "full" or "bars:1".
+  /// For storing the rider's level: "full" or "bars:1".
   String get key => kind == AnchorKind.full ? 'full' : 'bars:$bars';
 
   /// Reads [key]'s format; null if it isn't one.
@@ -55,36 +52,44 @@ class AnchorLevel {
   };
 }
 
-/// How much to trust a result. Comes from the litres it rests on, not from
-/// the number of refuels.
+/// Half the range's width ÷ the estimate, for [litres] burned ± [u]:
+/// u·L ÷ (L² − u²). It doesn't depend on the distance. Null when L ≤ u (the
+/// range has no top).
+double? relativeSpread(double litres, double u) =>
+    litres > u ? u * litres / (litres * litres - u * u) : null;
+
+/// The litres a result needs for its spread to reach [spread] with
+/// uncertainty [u]: the root of spread·L² − u·L − spread·u² = 0.
+double litresForSpread(double spread, double u) =>
+    u * (1 + math.sqrt(1 + 4 * spread * spread)) / (2 * spread);
+
+/// How much to trust a result: from how wide its range is next to the
+/// estimate (owner, Dec 2026).
 enum Confidence {
   low,
   medium,
   high;
 
-  /// From this many litres: Medium.
-  static const double mediumFromLitres = 4;
+  /// Half-width ÷ estimate up to this: Good.
+  static const double goodSpread = 0.20;
 
-  /// Above this many litres: High.
-  static const double highAboveLitres = 8;
+  /// Half-width ÷ estimate up to this: Very good.
+  static const double veryGoodSpread = 0.10;
 
-  /// < 4 L Low, 4–8 L Medium, > 8 L High.
-  static Confidence forLitres(double litres) {
-    if (litres < mediumFromLitres) return Confidence.low;
-    if (litres <= highAboveLitres) return Confidence.medium;
+  /// ≤ 10% Very good, ≤ 20% Good, else (or unbounded) Rough.
+  static Confidence forSpread(double? spread) {
+    if (spread == null || spread > goodSpread) return Confidence.low;
+    if (spread > veryGoodSpread) return Confidence.medium;
     return Confidence.high;
   }
 
-  /// Litres still to log before the next label; null once High.
-  static double? litresToNextLevel(double litres) =>
-      switch (forLitres(litres)) {
-        Confidence.low => mediumFromLitres - litres,
-        Confidence.medium => highAboveLitres - litres,
-        Confidence.high => null,
-      };
+  /// "Precision" (1 ÷ spread), the scale the accuracy meters fill along:
+  /// 5 at Good, 10 at Very good. 0 when unbounded.
+  static double precision(double? spread) =>
+      spread == null ? 0 : (spread <= 0 ? double.infinity : 1 / spread);
 }
 
-/// The km/L range a result could really be, given the anchor uncertainty U.
+/// The km/L range a result could really be, given the uncertainty U.
 class KmplBand {
   const KmplBand({required this.low, required this.high});
 
@@ -104,29 +109,42 @@ class KmplBand {
 
   /// Null when litres ≤ U: too little fuel to bound the top.
   final double? high;
+
+  /// True when the two ranges share no value.
+  bool isAbove(double kmpl) => low > kmpl;
+  bool isBelow(double kmpl) => high != null && high! < kmpl;
 }
 
-/// Where a closed chain's km/L sits against the bike's expected range.
+/// Where a closed chain's range sits against what is expected.
 enum Plausibility {
   inRange,
 
-  /// Too low: a refuel logged twice or with a wrong amount, mismatched
-  /// anchor readings, or the bike really is using more fuel.
+  /// Wholly too low: a refuel logged twice or with a wrong amount, a misread
+  /// gauge, or the bike really is using more fuel.
   belowRange,
 
-  /// Too high: usually a missed refuel.
+  /// Wholly too high: usually a missed refuel.
   aboveRange,
 }
 
+/// What an unusual result was compared with.
+enum FlagBasis {
+  /// The bike model's expected km/L range.
+  bikeModel,
+
+  /// The rider's own mileage (at Very good accuracy) before this result.
+  ownMileage,
+}
+
 enum ChainStatus {
-  /// Waiting for an anchor at the same level.
+  /// Waiting for the next anchor.
   open,
 
   /// Has a result that counts toward the estimate: in range, or out of range
   /// and accepted by the user.
   closed,
 
-  /// Has a result outside the expected range; waiting for the user.
+  /// Has a result outside what is expected; waiting for the user.
   flagged,
 
   /// Has a result, but the user discarded it.
@@ -141,31 +159,32 @@ enum BreakReason {
   /// A service event ended it.
   service,
 
-  /// An anchor at a different level started a new chain.
-  levelChanged,
-
   /// The closing anchor's odometer is not above the start anchor's.
   odometerNotIncreasing,
 
-  /// No fuel was counted (₹0 fills), so km/L is undefined.
-  noFuelCounted,
+  /// The fuel burned came out at zero or less (a misread gauge or a wrong
+  /// amount), so km/L is undefined.
+  noFuelBurned,
 }
 
-/// A run of refuels from one anchor to the next anchor at the same level.
+/// A run of refuels from one anchor to the next.
 class Chain {
   Chain({
     required this.status,
-    required this.level,
     required this.start,
+    required this.startReading,
     required this.end,
+    this.endReading,
     required List<RefuelEntry> refuels,
     required List<RefuelEntry> countedFills,
+    required this.addedLitres,
     required this.litres,
     required this.distanceKm,
     required this.uncertaintyLitres,
     this.kmpl,
     this.band,
     this.plausibility,
+    this.flagBasis,
     this.decision,
     this.breakReason,
     this.brokenBy,
@@ -173,30 +192,37 @@ class Chain {
        countedFills = List.unmodifiable(countedFills);
 
   final ChainStatus status;
-  final AnchorLevel level;
 
   /// The anchor that opened the chain.
   final RefuelEntry start;
+  final TankReading startReading;
 
-  /// The same-level anchor that closed it; null while open, or when broken
-  /// by a service or a level change.
+  /// The anchor that closed it; null while open, or when broken by a
+  /// service.
   final RefuelEntry? end;
+  final TankReading? endReading;
 
   /// Every refuel in the chain, in log order, including both anchors.
   final List<RefuelEntry> refuels;
 
-  /// The refuels whose litres are counted (see [AnchorKind]).
+  /// The fills between the two known moments: a bars (or ran-out) start's
+  /// own fill counts, a FULL start's doesn't; a FULL end's fill counts, a
+  /// bars end's doesn't (it starts the next chain).
   final List<RefuelEntry> countedFills;
 
-  /// Litres counted; so far, for open and broken chains.
+  /// Litres of [countedFills].
+  final double addedLitres;
+
+  /// Fuel burned: [addedLitres] + start level − end level, once the chain
+  /// has an end. For open chains and chains broken by a service: the litres
+  /// added so far.
   final double litres;
 
   /// End odometer − start odometer. For open and broken chains: the distance
   /// up to the latest odometer reading inside the chain.
   final int? distanceKm;
 
-  /// The chain's U: √2 × the per-reading U, since the start and end readings
-  /// each carry their own error. Used for [band].
+  /// √(U_start² + U_end²) once there is an end; the start's U before.
   final double uncertaintyLitres;
 
   /// distance ÷ litres. Set only for closed, flagged and discarded chains, as
@@ -205,20 +231,37 @@ class Chain {
   final KmplBand? band;
   final Plausibility? plausibility;
 
+  /// Set for out-of-range results.
+  final FlagBasis? flagBasis;
+
   /// The user's decision that applied, if any.
   final ChainDecisionKind? decision;
 
   /// Set only for broken chains, as is [brokenBy].
   final BreakReason? breakReason;
 
-  /// The entry that ended a broken chain: the service, the different-level
-  /// anchor, or the closing anchor with the bad odometer.
+  /// The entry that ended a broken chain: the service, or the closing anchor
+  /// with the bad reading.
   final LogEntry? brokenBy;
 
   /// Chains are identified by their start anchor.
   String get id => start.id;
 
-  Confidence get confidence => Confidence.forLitres(litres);
+  /// Half-width ÷ estimate; null without a bounded result.
+  double? get spread =>
+      band == null ? null : relativeSpread(litres, uncertaintyLitres);
+
+  Confidence get confidence => Confidence.forSpread(spread);
+
+  /// The spread this chain would have if it ended now at a reading of
+  /// [endUncertainty] at the same level it started from. For open chains.
+  double? projectedSpread(double endUncertainty) => relativeSpread(
+    addedLitres,
+    math.sqrt(
+      startReading.uncertaintyLitres * startReading.uncertaintyLitres +
+          endUncertainty * endUncertainty,
+    ),
+  );
 
   bool get countsTowardEstimate => status == ChainStatus.closed;
 }

@@ -109,6 +109,9 @@ class _ShareSheetState extends State<_ShareSheet> {
         '${litres(current.litres)} of real fills. No full tank needed.',
         target: target,
       );
+      state.track('card_shared', {
+        'to': target == null ? 'share_sheet' : 'whatsapp',
+      });
       if (mounted) Navigator.pop(context);
     } on PlatformException catch (e) {
       _failed(e.message ?? e.code);
@@ -179,7 +182,7 @@ class _MileageCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            AccuracyScale(litres: current.litres, animate: false),
+            AccuracyScale(spread: current.spread, animate: false),
             const SizedBox(height: 12),
             Text(
               'Measured from ${litres(current.litres)} of real fills',

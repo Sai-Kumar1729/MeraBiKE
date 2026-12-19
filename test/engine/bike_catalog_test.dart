@@ -4,11 +4,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mera_bike/engine/engine.dart';
 
 void main() {
-  test('assets/bikes.json: 8 seeded models that all make valid bikes', () {
+  test('assets/bikes.json: the commuter list, all making valid bikes, each '
+      'with its own look and the source of its range', () {
     final models = parseBikeCatalog(
       File('assets/bikes.json').readAsStringSync(),
     );
-    expect(models.length, greaterThanOrEqualTo(8));
+    expect(models.length, greaterThanOrEqualTo(27));
+    // Each model is drawn differently (owner: each with its own picture).
+    expect({for (final m in models) m.look}, hasLength(models.length));
+    expect(
+      {for (final m in models) m.maker},
+      {'Hero', 'Honda', 'Bajaj', 'TVS', 'Yamaha'},
+    );
     expect({for (final m in models) m.model}, hasLength(models.length));
     expect(models.map((m) => m.model), contains('Hero Glamour'));
     for (final model in models) {
@@ -16,16 +23,28 @@ void main() {
     }
   });
 
-  test('every listed model carries its maker\'s care schedule, with its '
-      'source; only Honda\'s is not from the manual', () {
+  test('a listed model carries its maker\'s care schedule with its source, '
+      'or none where the schedule wasn\'t read; only Honda\'s two are not '
+      'from the manual', () {
     final models = parseBikeCatalog(
       File('assets/bikes.json').readAsStringSync(),
     );
-    for (final model in models) {
-      expect(model.care, isNotEmpty, reason: model.model);
+    final unread = {
+      for (final m in models)
+        if (m.care.isEmpty) m.model,
+    };
+    expect(unread, {
+      'Hero Passion Plus', 'Hero Glamour X 125', 'Honda Shine 100', //
+      'Honda Shine 100 DX', 'Honda Livo', 'Honda Unicorn', 'Honda SP 160',
+      'Bajaj Platina 110', 'Yamaha FZ-S Fi',
+    });
+    for (final model in models.where((m) => m.care.isNotEmpty)) {
       expect(model.careSource, isNotNull, reason: model.model);
       expect(model.care.values.every((i) => !i.isOff), isTrue);
       expect(model.careFromManual, model.maker != 'Honda', reason: model.model);
+    }
+    for (final model in models.where((m) => m.care.isEmpty)) {
+      expect(model.careSource, isNull, reason: model.model);
     }
     BikeModel named(String name) => models.firstWhere((m) => m.model == name);
     expect(
@@ -85,6 +104,65 @@ void main() {
     expect(bike.fullUncertaintyLitres, 0.15);
     expect(bike.expectedKmplMin, 40);
     expect(bike.expectedKmplMax, 65);
+  });
+
+  test('a stored bike follows the catalog\'s current range; an unlisted '
+      'one keeps its own', () {
+    final models = parseBikeCatalog(
+      File('assets/bikes.json').readAsStringSync(),
+    );
+    final glamour = models.firstWhere((m) => m.model == 'Hero Glamour');
+    // Set up before the fences came from claimed mileage (v4.1.2).
+    final stored = glamour.toBike().withExpectedKmpl(40, 65);
+    final now = withCatalogModel(stored, models);
+    expect(
+      (now.expectedKmplMin, now.expectedKmplMax),
+      (glamour.expectedKmplMin, glamour.expectedKmplMax),
+    );
+    expect(now.tankLitres, stored.tankLitres);
+    expect(now.gaugeBars, stored.gaugeBars);
+
+    final unlisted = Bike(
+      model: 'Royal Enfield Hunter 350',
+      tankLitres: 13,
+      gaugeBars: 4,
+      expectedKmplMin: 25,
+      expectedKmplMax: 90,
+    );
+    final kept = withCatalogModel(unlisted, models);
+    expect((kept.expectedKmplMin, kept.expectedKmplMax), (25, 90));
+  });
+
+  test('looks: only what differs from a plain commuter, a #RRGGBB paint, '
+      'and typos are errors', () {
+    String catalogWith(String look) =>
+        '{"models": [{"model": "X", "tankLitres": 10, "gaugeBars": 4, '
+        '"expectedKmplMin": 40, "expectedKmplMax": 70, "verified": false, '
+        '"look": $look}]}';
+    expect(parseBikeCatalog(catalogWith('{}')).single.look, BikeLook.plain);
+    final look = parseBikeCatalog(
+      catalogWith('{"headlamp": "round", "rack": true, "paint": "#1f55b0"}'),
+    ).single.look;
+    expect(look.headlamp, LampStyle.round);
+    expect(look.rack, isTrue);
+    expect(look.tank, TankStyle.slim);
+    expect(look.paint, 0xFF1F55B0);
+    expect(BikeLook.paintHex(look.paint), '#1F55B0');
+    expect(look, isNot(BikeLook.plain));
+    for (final bad in [
+      '{"headlamp": "square"}',
+      '{"rack": "yes"}',
+      '{"colour": "#FFFFFF"}',
+      '{"paint": "red"}',
+      '{"paint": "#FFF"}',
+      '[]',
+    ]) {
+      expect(
+        () => parseBikeCatalog(catalogWith(bad)),
+        throwsFormatException,
+        reason: bad,
+      );
+    }
   });
 
   test('a malformed catalog throws FormatException', () {

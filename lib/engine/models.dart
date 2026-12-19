@@ -13,7 +13,9 @@ class Bike {
     required this.expectedKmplMax,
     this.prefillUncertaintyLitres = defaultPrefillUncertaintyLitres,
     this.fullUncertaintyLitres = defaultFullUncertaintyLitres,
+    this.ranOutUncertaintyLitres = defaultRanOutUncertaintyLitres,
     this.odometerDigits = defaultOdometerDigits,
+    this.gaugeLevels,
   }) {
     _require(
       odometerDigits >= 4 && odometerDigits <= 7,
@@ -36,13 +38,37 @@ class Bike {
       fullUncertaintyLitres.isFinite && fullUncertaintyLitres >= 0,
       'fullUncertaintyLitres must be >= 0',
     );
+    _require(
+      ranOutUncertaintyLitres.isFinite && ranOutUncertaintyLitres >= 0,
+      'ranOutUncertaintyLitres must be >= 0',
+    );
+    final levels = gaugeLevels;
+    if (levels != null) {
+      _require(
+        levels.length == gaugeBars,
+        'gaugeLevels needs one level per bar',
+      );
+      for (var n = 0; n < levels.length; n++) {
+        final level = levels[n];
+        _require(
+          level.isFinite &&
+              level > (n == 0 ? 0 : levels[n - 1]) &&
+              level < tankLitres,
+          'gaugeLevels must rise from above 0 to below the tank',
+        );
+      }
+    }
   }
 
-  /// Default U per gauge-bar (pre-fill) reading, in litres.
+  /// Default U for a reading taken just as a bar dropped, in litres.
   static const double defaultPrefillUncertaintyLitres = 0.5;
 
   /// Default U per FULL (filled to the neck) reading, in litres.
   static const double defaultFullUncertaintyLitres = 0.15;
+
+  /// Default U when the tank ran dry: only the fuel the pump can't reach is
+  /// left (owner, Dec 2026).
+  static const double defaultRanOutUncertaintyLitres = 0.2;
 
   /// Until the owner checks the bike: a 5-digit odometer rolls over at 99,999.
   static const int defaultOdometerDigits = 5;
@@ -55,16 +81,59 @@ class Bike {
   /// Number of bars the fuel gauge shows when full.
   final int gaugeBars;
 
+  /// Litres one bar stands for, when bars are taken as evenly spaced. Real
+  /// gauges are often not (see CLAUDE.md); [gaugeLevels] says where they
+  /// really drop, when the maker's manual tells.
+  double get barLitres => tankLitres / gaugeBars;
+
+  /// From the maker's manual: the litres in the tank at the moment the gauge
+  /// drops to N bars, for N = 0 … [gaugeBars] − 1 (rising). Null when not
+  /// known: bars are then taken as evenly spaced. Not stored with the bike;
+  /// the app attaches it from the catalog ([withCatalogModel]).
+  final List<double>? gaugeLevels;
+
+  /// This bike with [min]…[max] as its expected km/L range.
+  Bike withExpectedKmpl(double min, double max) => Bike(
+    model: model,
+    tankLitres: tankLitres,
+    gaugeBars: gaugeBars,
+    expectedKmplMin: min,
+    expectedKmplMax: max,
+    prefillUncertaintyLitres: prefillUncertaintyLitres,
+    fullUncertaintyLitres: fullUncertaintyLitres,
+    ranOutUncertaintyLitres: ranOutUncertaintyLitres,
+    odometerDigits: odometerDigits,
+    gaugeLevels: gaugeLevels,
+  );
+
+  /// This bike with [levels] as its [gaugeLevels].
+  Bike withGaugeLevels(List<double>? levels) => Bike(
+    model: model,
+    tankLitres: tankLitres,
+    gaugeBars: gaugeBars,
+    expectedKmplMin: expectedKmplMin,
+    expectedKmplMax: expectedKmplMax,
+    prefillUncertaintyLitres: prefillUncertaintyLitres,
+    fullUncertaintyLitres: fullUncertaintyLitres,
+    ranOutUncertaintyLitres: ranOutUncertaintyLitres,
+    odometerDigits: odometerDigits,
+    gaugeLevels: levels,
+  );
+
   /// Plausibility fence: a closed chain outside this km/L range is flagged.
   final double expectedKmplMin;
   final double expectedKmplMax;
 
-  /// U for one gauge-bar reading: how fuzzy the anchor level is, ± litres.
-  /// A chain has two readings, so its band uses √2 × U.
+  /// U for a reading taken just as a bar dropped (the rider's usual
+  /// moment): ± litres. Other bar readings use half the bar's span (see
+  /// [TankReading]).
   final double prefillUncertaintyLitres;
 
   /// U for one FULL reading, ± litres.
   final double fullUncertaintyLitres;
+
+  /// U for a "ran out of fuel" reading, ± litres.
+  final double ranOutUncertaintyLitres;
 
   /// Digits on the odometer. A drop of more than 90% of the maximum reading
   /// is a rollover, not an error.
@@ -98,8 +167,8 @@ sealed class LogEntry {
   int? get odometer;
 }
 
-/// A refuel. An intermediate refuel needs only [amount], [pricePerLitre]
-/// and [date]; an anchor also needs [odometer] and a gauge level.
+/// A refuel. Only [amount], [pricePerLitre] and [date] are needed; one
+/// with an [odometer] AND a gauge reading is an anchor ([isAnchor]).
 final class RefuelEntry extends LogEntry {
   RefuelEntry({
     required super.id,
@@ -109,7 +178,9 @@ final class RefuelEntry extends LogEntry {
     required this.pricePerLitre,
     this.gaugeBars,
     this.isFull = false,
-    this.isAnchor = false,
+    this.ranOut = false,
+    this.justDropped = false,
+    this.pumpLitres,
     this.grade,
     this.note = '',
   }) {
@@ -123,13 +194,18 @@ final class RefuelEntry extends LogEntry {
     _require(odo == null || odo >= 0, 'odometer (km) must be >= 0');
     _require(bars == null || bars >= 0, 'gaugeBars must be >= 0');
     _require(
-      !(isFull && bars != null),
-      'the gauge is either bars (read before filling) or Full, not both',
+      [isFull, ranOut, bars != null].where((set) => set).length <= 1,
+      'the gauge is bars (read before filling), Full or Ran out: one at most',
     );
-    if (isAnchor) {
-      _require(odo != null, 'an anchor needs an odometer reading');
-      _require(isFull || bars != null, 'an anchor needs bars or Full');
-    }
+    _require(
+      !justDropped || bars != null,
+      '"just dropped" goes with a bars reading',
+    );
+    final pump = pumpLitres;
+    _require(
+      pump == null || (pump.isFinite && pump > 0),
+      'pumpLitres must be > 0',
+    );
   }
 
   @override
@@ -141,14 +217,25 @@ final class RefuelEntry extends LogEntry {
   /// Price in ₹ per litre.
   final double pricePerLitre;
 
-  /// Gauge bars read BEFORE filling. Null when unknown, or when [isFull].
+  /// Gauge bars read BEFORE filling. Null when unknown, or when [isFull] or
+  /// [ranOut].
   final int? gaugeBars;
 
   /// The tank was filled to the neck.
   final bool isFull;
 
-  /// This refuel is a chain anchor.
-  final bool isAnchor;
+  /// The bike ran out of fuel before this refuel.
+  final bool ranOut;
+
+  /// The bars reading was taken just as a bar went off (the rider's usual
+  /// moment), so the level is known more closely.
+  final bool justDropped;
+
+  /// Bars, Full or Ran out was recorded.
+  bool get hasGaugeReading => gaugeBars != null || isFull || ranOut;
+
+  /// An odometer and a gauge reading: this refuel can start and end chains.
+  bool get isAnchor => odometer != null && hasGaugeReading;
 
   /// What kind of petrol it was, if recorded. Only used for comparisons.
   final FuelGrade? grade;
@@ -156,8 +243,12 @@ final class RefuelEntry extends LogEntry {
   /// Free text for the owner. The engine ignores it.
   final String note;
 
-  /// Litres added: amount ÷ price per litre.
-  double get litres => amount / pricePerLitre;
+  /// The litres the pump showed, when the rider typed them (idea E). Exact,
+  /// so they replace amount ÷ price.
+  final double? pumpLitres;
+
+  /// Litres added: the pump's figure, else amount ÷ price per litre.
+  double get litres => pumpLitres ?? amount / pricePerLitre;
 }
 
 /// The kind of petrol in a refuel. Recording it lets the owner compare

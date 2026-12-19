@@ -8,16 +8,25 @@ import 'package:mera_bike/data/repository.dart';
 import 'package:mera_bike/ui/app.dart';
 
 import '../support/fake_bridge.dart';
+import '../support/fake_community.dart';
 import '../support/fake_notifier.dart';
 import '../support/fixtures.dart';
 
 /// The real app over an in-memory database, a fake Android bridge and
 /// (optionally) a fake phone account.
 class AppHarness {
+  /// [sharing]: a build with a cloud, where riders can share their mileage
+  /// and usage stats (off until they say yes).
+  AppHarness({bool sharing = false})
+    : community = FakeCommunity(isAvailable: sharing),
+      usage = FakeUsageStats(isAvailable: sharing);
+
   late AppDatabase db;
   late AppState state;
   final bridge = FakeBridge();
   final notifier = FakeNotifier();
+  final FakeCommunity community;
+  final FakeUsageStats usage;
 
   /// A new install: no bike, no refuels.
   Future<void> launchFresh(
@@ -55,10 +64,13 @@ class AppHarness {
         bridge: bridge,
         cloud: cloud,
         notifier: notifier,
+        community: community,
+        usage: usage,
         clock: today == null ? null : () => today,
       );
       await state.load();
       state.watchAccount();
+      await state.startSharing();
     });
     addTearDown(() => tester.runAsync(db.close));
     await tester.pumpWidget(MeraBikeApp(state: state));
@@ -98,8 +110,12 @@ class AppHarness {
     await tap(tester, find.text('Skip'));
   }
 
+  /// Picks [model] in the bike picker: searched for, then tapped.
   Future<void> pickBike(WidgetTester tester, String model) async {
-    await tap(tester, find.byType(DropdownButtonFormField<String>));
+    await tap(tester, find.byKey(const Key('bike-model')));
+    if (model != "My bike isn't listed") {
+      await enter(tester, 'Search bikes', model);
+    }
     await tap(tester, find.text(model).last);
   }
 
@@ -120,12 +136,7 @@ class AppHarness {
     await tap(tester, find.text('Log refuel').last);
     await enter(tester, 'Amount paid', amount);
     if (gauge != null) await tap(tester, gaugeReading(gauge));
-    if (odometer != null) {
-      if (find.text('Odometer').evaluate().isEmpty) {
-        await tap(tester, find.text('Add odometer reading'));
-      }
-      await enter(tester, 'Odometer', '$odometer');
-    }
+    if (odometer != null) await enter(tester, 'Odometer', '$odometer');
     if (price != null) await enter(tester, 'Petrol price', '$price');
     await tap(tester, find.text('Save refuel'));
   }
@@ -137,17 +148,17 @@ class AppHarness {
   }
 }
 
-/// The accuracy scale, by what it tells a screen reader: "Accuracy: Good,
-/// 4.7 litres measured" matches [start] "Accuracy: Good, 4.7".
+/// The accuracy scale, by what it tells a screen reader: "Accuracy: Good".
 Finder accuracyScale(String start) => find.byWidgetPredicate(
   (w) => w is Semantics && (w.properties.label ?? '').startsWith(start),
 );
 
 /// The gauge picker's control for a reading: '1 bar', '3 bars',
-/// 'Filled to full' or "Didn't look".
+/// 'Filled to full', 'Ran out' or "Didn't look".
 Finder gaugeReading(String reading) => find.byKey(
   ValueKey(switch (reading) {
     'Filled to full' => 'gauge-full',
+    'Ran out' => 'gauge-ran-out',
     "Didn't look" => 'gauge-skip',
     _ => 'gauge-${reading.split(' ').first}',
   }),

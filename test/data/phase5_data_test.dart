@@ -56,8 +56,8 @@ void main() {
     note: 'Castrol 10W-30',
   );
 
-  test('a schema-2 database upgrades to 3, keeps everything, and stores '
-      'care records', () async {
+  test('a schema-2 database upgrades to 5, keeps everything, and stores '
+      'care records and pump litres', () async {
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(_schema2)),
     );
@@ -68,17 +68,21 @@ void main() {
     expect(before.bike!.model, 'Hero Glamour');
     final refuel = before.log.single as RefuelEntry;
     expect((refuel.note, refuel.grade), ('kept', FuelGrade.premium));
+    // Schema 4: the old 1-bar checkpoint reads as "just dropped".
+    expect(refuel.justDropped, isTrue);
+    expect(refuel.ranOut, isFalse);
+    expect(refuel.isAnchor, isTrue);
+    // Schema 5: no pump litres on old refuels.
+    expect(refuel.pumpLitres, isNull);
     expect(before.settings['checkpointLevel'], 'bars:1');
     expect(before.care, isEmpty);
 
     final id = await repo.saveCare(oil());
     var care = (await repo.load()).care.single;
-    expect((care.id, care.item, care.odometer, care.note), (
-      '$id',
-      CareItem.engineOil,
-      83300,
-      'Castrol 10W-30',
-    ));
+    expect(
+      (care.id, care.item, care.odometer, care.note),
+      ('$id', CareItem.engineOil, 83300, 'Castrol 10W-30'),
+    );
 
     await repo.saveCare(oil(id: '$id', odo: 83310));
     care = (await repo.load()).care.single;
@@ -87,8 +91,21 @@ void main() {
     await repo.deleteCare('$id');
     expect((await repo.load()).care, isEmpty);
 
+    await repo.insertEntry(
+      RefuelEntry(
+        id: 'new',
+        date: DateTime(2026, 12, 9),
+        amount: 200,
+        pricePerLitre: 106,
+        pumpLitres: 1.88,
+      ),
+    );
+    final pumped = (await repo.load()).log.last as RefuelEntry;
+    expect(pumped.pumpLitres, 1.88);
+    expect(pumped.litres, 1.88);
+
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, 3);
+    expect(version.data.values.single, 5);
   });
 
   group('backup', () {
@@ -103,9 +120,12 @@ void main() {
         ),
         exportedAt: DateTime(2026, 12, 1),
       );
-      expect(jsonDecode(text)['version'], 2);
+      expect(jsonDecode(text)['version'], 4);
       final back = decodeBackup(text).care.single;
-      expect((back.id, back.item, back.odometer), ('4', CareItem.engineOil, 83300));
+      expect(
+        (back.id, back.item, back.odometer),
+        ('4', CareItem.engineOil, 83300),
+      );
 
       final v1 = decodeBackup(
         jsonEncode({
@@ -217,9 +237,7 @@ void main() {
       expect(state.newMilestones, isEmpty);
 
       await state.saveCare(oil());
-      expect(state.newMilestones.map((m) => m.kind), [
-        MilestoneKind.firstCare,
-      ]);
+      expect(state.newMilestones.map((m) => m.kind), [MilestoneKind.firstCare]);
       await state.markMilestonesSeen();
       expect(state.newMilestones, isEmpty);
     });

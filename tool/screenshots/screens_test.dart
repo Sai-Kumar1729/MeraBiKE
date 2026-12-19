@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mera_bike/engine/engine.dart';
 
 import '../../test/ui/harness.dart';
 
@@ -86,7 +87,10 @@ void main() {
     await _shot(tester, '01-welcome');
     await h.tap(tester, find.text('Get started'));
     await _shot(tester, '02-your-bike');
-    await h.pickBike(tester, 'Hero Glamour');
+    await h.tap(tester, find.byKey(const Key('bike-model')));
+    await _shot(tester, '35-bike-picker');
+    await h.tap(tester, find.text('Hero Glamour').last);
+    await _shot(tester, '36-your-bike-picked');
     await h.tap(tester, find.text('Start measuring'));
     for (var page = 1; page <= 4; page++) {
       await _shot(tester, '${27 + page}-tour-$page');
@@ -113,6 +117,10 @@ void main() {
     await _shot(tester, '09-insights-trend');
     await h.tap(tester, find.text('Garage'));
     await _shot(tester, '10-garage');
+    await h.tap(tester, find.byTooltip('Edit bike details'));
+    await _shot(tester, '37-bike-details');
+    await tester.tapAt(const Offset(20, 20));
+    await h.settle(tester);
     await h.tap(tester, find.text('Engine oil'));
     await _shot(tester, '11-care-oil');
     await _scroll(tester, h, 700);
@@ -175,6 +183,63 @@ void main() {
     await h.tap(tester, find.text('Log refuel').last);
     await h.tap(tester, gaugeReading('1 bar'));
     await _shot(tester, '22-dark-log-refuel');
+    await done();
+  });
+
+  testWidgets('sharing and rankings', (tester) async {
+    debugDisableShadows = false;
+    final h = AppHarness(sharing: true);
+    h.community.stats = const [
+      ModelStats(
+        model: 'Bajaj Platina 100',
+        riders: 12,
+        averageLow: 61.2,
+        averageHigh: 70.4,
+        averageKmpl: 65.5,
+      ),
+      ModelStats(
+        model: 'Hero HF Deluxe',
+        riders: 7,
+        averageLow: 55.8,
+        averageHigh: 66.0,
+        averageKmpl: 60.6,
+      ),
+      ModelStats(
+        model: 'Hero Glamour',
+        riders: 4,
+        averageLow: 44.0,
+        averageHigh: 55.1,
+        averageKmpl: 49.2,
+      ),
+      ModelStats(
+        model: 'TVS Radeon',
+        riders: 2,
+        averageLow: 60.0,
+        averageHigh: 70.0,
+        averageKmpl: 65.0,
+      ),
+    ];
+    await h.launchWithOwnerData(tester, today: today);
+    tester.view.physicalSize = const Size(784, 1700);
+    tester.view.devicePixelRatio = 2;
+    await h.acceptUnusual(tester);
+    await h.tap(tester, find.text('Home'));
+    await _scroll(tester, h, 500);
+    await _shot(tester, '32-home-sharing-offer');
+    await h.tap(tester, find.text('How does your bike compare?'));
+    await h.tap(tester, find.text('Share my mileage'));
+    await _shot(tester, '33-sharing');
+    await h.tap(tester, find.byTooltip('Back'));
+    await h.tap(tester, find.text('Insights'));
+    await tester.scrollUntilVisible(
+      find.text('Bike rankings'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+    await h.settle(tester);
+    await h.tap(tester, find.text('Bike rankings'));
+    await _shot(tester, '34-rankings');
     await done();
   });
 

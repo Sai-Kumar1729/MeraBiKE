@@ -21,12 +21,35 @@ class FirebaseCloudAccount implements CloudAccount {
   @override
   bool get isAvailable => true;
 
+  // An anonymous id (from sharing, see FirebaseCommunity) has no number.
   @override
   String? get phoneNumber => _auth.currentUser?.phoneNumber;
 
+  // userChanges, not authStateChanges: linking a phone number to the
+  // anonymous id (see [_signIn]) keeps the same user, so only userChanges
+  // reports it. An anonymous id has no number: still "signed out".
   @override
   Stream<String?> get phoneNumberChanges =>
-      _auth.authStateChanges().map((user) => user?.phoneNumber);
+      _auth.userChanges().map((user) => user?.phoneNumber).distinct();
+
+  /// Signs in with the phone credential. A rider who shared their mileage
+  /// before signing in has an anonymous id that owns their shared record:
+  /// the number is linked to that id, so the record stays theirs. If the
+  /// number already has an account, that account is used.
+  Future<void> _signIn(PhoneAuthCredential credential) async {
+    final user = _auth.currentUser;
+    if (user != null && user.isAnonymous) {
+      try {
+        await user.linkWithCredential(credential);
+        return;
+      } on FirebaseAuthException catch (e) {
+        if (e.code != 'credential-already-in-use') rethrow;
+        await _auth.signInWithCredential(e.credential ?? credential);
+        return;
+      }
+    }
+    await _auth.signInWithCredential(credential);
+  }
 
   @override
   Future<SendCodeResult> sendCode(String phoneNumber, {int? resendToken}) {
@@ -43,7 +66,7 @@ class FirebaseCloudAccount implements CloudAccount {
           verificationCompleted: (credential) async {
             // Android read the SMS (or verified instantly): sign in now.
             try {
-              await _auth.signInWithCredential(credential);
+              await _signIn(credential);
               if (!result.isCompleted) result.complete(const AutoVerified());
             } on FirebaseAuthException catch (e) {
               fail(_friendly(e));
@@ -66,7 +89,7 @@ class FirebaseCloudAccount implements CloudAccount {
   @override
   Future<void> confirmCode(String verificationId, String code) async {
     try {
-      await _auth.signInWithCredential(
+      await _signIn(
         PhoneAuthProvider.credential(
           verificationId: verificationId,
           smsCode: code,

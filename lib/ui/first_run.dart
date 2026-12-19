@@ -123,7 +123,7 @@ class _Welcome extends StatelessWidget {
                       ),
                       _Promise(
                         icon: Icons.lock_outline_rounded,
-                        text: 'Works offline. No ads, no tracking',
+                        text: 'Works offline. No ads. You choose what to share',
                       ),
                     ],
                   ),

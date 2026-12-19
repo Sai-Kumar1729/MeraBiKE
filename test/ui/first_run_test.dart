@@ -34,16 +34,18 @@ void main() {
     expect(find.text('Skip').hitTestable(), findsOneWidget);
     expectPlainWords(tester, screen: 'Tour, refuels');
     await h.tap(tester, find.text('Next'));
-    expect(find.text('Your checkpoint: 1 bar'), findsOneWidget);
+    expect(find.text('The gauge and the odometer'), findsOneWidget);
+    expect(find.text('Odometer: whenever you can'), findsOneWidget);
+    // No "only at 1 bar" rule: the rider's level is a tip, not a must.
+    expect(find.textContaining('Only then'), findsNothing);
+    await h.tap(tester, find.text('Next'));
+    expect(find.text('Refuel at any level'), findsOneWidget);
     expect(
-      find.textContaining('Only then, type the odometer reading.'),
+      find.textContaining('just as it drops to 1 bar gives the sharpest'),
       findsOneWidget,
     );
-    expect(find.text('Odometer: at checkpoints only'), findsOneWidget);
-    expectPlainWords(tester, screen: 'Tour, checkpoint');
-    await h.tap(tester, find.text('Next'));
-    expect(find.text('Checkpoint to checkpoint'), findsOneWidget);
-    expectPlainWords(tester, screen: 'Tour, measuring');
+    expect(find.textContaining('÷'), findsNothing);
+    expectPlainWords(tester, screen: 'Tour, any level');
     await h.tap(tester, find.text('Next'));
     expect(find.text('A range first, then one number'), findsOneWidget);
     expect(find.text('Skip').hitTestable(), findsNothing);
@@ -55,9 +57,12 @@ void main() {
     expect(find.text("Let's find your real mileage"), findsOneWidget);
     expect(
       find.text(
-        'Refuel when your gauge drops to 1 bar. That is your first '
-        'checkpoint.',
+        'Log every refuel: what you paid and the gauge before filling.',
       ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('just as it drops to 1 bar gives the sharpest'),
       findsOneWidget,
     );
     expectPlainWords(tester, screen: 'Home, first open');
@@ -87,22 +92,26 @@ void main() {
     await h.launchFresh(tester);
     await h.tap(tester, find.text('Get started'));
     await h.pickBike(tester, "My bike isn't listed");
-    await h.enter(tester, 'Bike name', 'Bajaj Pulsar 150');
+    await h.enter(tester, 'Bike name', 'Royal Enfield Hunter 350');
     await h.enter(tester, 'Tank capacity', '15');
     await h.tap(tester, find.text('I fill the tank full'));
     await h.tap(tester, find.text('Start measuring'));
     // The tour speaks the rider's habit.
     await h.tap(tester, find.text('Next'));
-    expect(find.text('Your checkpoint: a full tank'), findsOneWidget);
+    await h.tap(tester, find.text('Next'));
+    expect(
+      find.textContaining('Filling to the top gives the sharpest number.'),
+      findsOneWidget,
+    );
     await h.tap(tester, find.text('Skip'));
 
     final bike = h.state.bike!;
-    expect(bike.model, 'Bajaj Pulsar 150');
+    expect(bike.model, 'Royal Enfield Hunter 350');
     expect(bike.tankLitres, 15);
     expect((bike.expectedKmplMin, bike.expectedKmplMax), (25, 90));
     expect(h.state.checkpointLevel, const AnchorLevel.full());
     expect(
-      find.text('Fill the tank full. That is your first checkpoint.'),
+      find.text('Filling to full whenever you can gives the sharpest number.'),
       findsOneWidget,
     );
   });

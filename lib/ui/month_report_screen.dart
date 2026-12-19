@@ -97,8 +97,8 @@ class MonthReportScreen extends StatelessWidget {
           SurfaceCard(
             child: best == null
                 ? Text(
-                    'No measurement finished this month. A measurement '
-                    'finishes when you refuel at your checkpoint again.',
+                    'No measurement finished this month. One finishes each '
+                    'time you add the odometer and gauge.',
                     style: theme.textTheme.bodyMedium,
                   )
                 : Column(

@@ -25,16 +25,17 @@ void main() {
 
     // ₹116 ÷ 35.21..29.51 km/L.
     expect(find.text('₹3.29–3.93'), findsOneWidget);
-    // The five fills (1–14 Nov): ₹1,208, about ₹40 a day.
-    expect(find.text('₹1,208'), findsWidgets);
-    expect(find.text('About ₹40 a day'), findsOneWidget);
+    // Spend is shown once, by month (no separate 30-day figure).
+    expect(find.text('Spent on fuel, last 30 days'), findsNothing);
     expect(find.text('Average price you paid'), findsOneWidget);
     // The what-if needs a best result to compare with: not with only one.
     expect(find.textContaining('What if'), findsNothing);
     expectPlainWords(tester, screen: 'Insights, money');
 
     await scrollTo(tester, find.text('Nov 2026'));
+    // The five fills (1–14 Nov).
     expect(find.textContaining('5 refuels'), findsOneWidget);
+    expect(find.textContaining('1,208'), findsOneWidget);
 
     await scrollTo(tester, find.text('Mileage trend'));
     // 8.03 L measured is "very good": one number, with its range.
@@ -78,7 +79,7 @@ void main() {
     expect(find.text('32.1'), findsWidgets);
     expect(find.text('Range 29.5–35.2 km/L'), findsOneWidget);
     expect(find.text('Measured from 8.03 L of real fills'), findsOneWidget);
-    expect(accuracyScale('Accuracy: Very good, 8.0'), findsWidgets);
+    expect(accuracyScale('Accuracy: Very good'), findsWidgets);
     expect(find.text('₹3.29–3.93 per km'), findsOneWidget);
     expect(find.text('Share on WhatsApp'), findsOneWidget);
     expect(find.text('Share'), findsOneWidget);
@@ -120,7 +121,7 @@ void main() {
     expect(find.text('Service'), findsNothing);
   });
 
-  testWidgets('Settings in plain words: bike, checkpoint habit, account', (
+  testWidgets('Settings in plain words: bike, refuel habit, account', (
     tester,
   ) async {
     final h = AppHarness();
@@ -128,16 +129,18 @@ void main() {
     await h.openSettings(tester);
 
     expect(find.text('Hero Glamour'), findsOneWidget);
-    expect(find.textContaining('checkpoint at 1 bar'), findsOneWidget);
+    expect(find.textContaining('usually refuel at 1 bar'), findsOneWidget);
     expect(find.text('Not signed in'), findsOneWidget);
     expectPlainWords(tester, screen: 'Settings');
 
     await h.tap(tester, find.text('How MeraBiKE works'));
-    expect(find.text('Checkpoints'), findsOneWidget);
+    expect(find.text('Log every refuel'), findsOneWidget);
+    expect(find.text('The odometer, whenever you can'), findsOneWidget);
+    expect(find.textContaining('÷'), findsNothing);
     expectPlainWords(tester, screen: 'How it works');
   });
 
-  testWidgets('changing the checkpoint habit in Settings', (tester) async {
+  testWidgets('changing the refuel habit in Settings', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester);
     await h.openSettings(tester);
@@ -147,7 +150,7 @@ void main() {
 
     expect(h.state.checkpointLevel, const AnchorLevel.full());
     expect(h.state.bike!.model, 'Hero Glamour');
-    expect(find.textContaining('checkpoint at full tank'), findsOneWidget);
+    expect(find.textContaining('usually refuel at full tank'), findsOneWidget);
   });
 
   testWidgets('dark mode: chosen in Settings, kept, and back to the phone\'s '

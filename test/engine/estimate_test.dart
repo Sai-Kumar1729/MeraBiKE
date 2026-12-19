@@ -31,7 +31,7 @@ void main() {
       expect(current.chains, hasLength(2));
       expect(current.kmpl, closeTo(weighted, 1e-9));
       expect(current.kmpl, closeTo(555 / 11, 1e-9));
-      expect(current.confidence, Confidence.high);
+      expect(current.confidence, Confidence.high); // ±6.5%
     });
 
     test('back-to-back chains share anchors: only the two outer readings '
@@ -62,19 +62,62 @@ void main() {
     });
   });
 
-  group('confidence', () {
-    test('<4 L Low, 4–8 L Medium, >8 L High', () {
-      expect(Confidence.forLitres(3.99), Confidence.low);
-      expect(Confidence.forLitres(4), Confidence.medium);
-      expect(Confidence.forLitres(8), Confidence.medium);
-      expect(Confidence.forLitres(8.01), Confidence.high);
+  test('mixed levels back to back: the middle levels and their errors '
+      'cancel', () {
+    // a1 1 bar (just dropped) → b 3 plain bars → a3 1 bar (just dropped).
+    // On their own both chains carry the 3-bar reading's ±0.83 L; together
+    // only the two outer ±0.5 L readings are left.
+    final log = LogBuilder()
+      ..barsAnchor('a1', odo: 1000, bars: 1, amount: 700)
+      ..barsAnchor('b', odo: 1250, bars: 3, amount: 200, justDropped: false)
+      ..fill('m1', 300)
+      ..barsAnchor('a3', odo: 1625, bars: 1, amount: 100);
+    final analysis = analyzeLog(log.entries, testBike);
+    final first = analysis.chains[0];
+    final second = analysis.chains[1];
+    const bar = 10 / 6;
+    final u = math.sqrt(0.25 + (bar / 2) * (bar / 2));
+    expect(first.uncertaintyLitres, closeTo(u, 1e-9));
+    expect(second.uncertaintyLitres, closeTo(u, 1e-9));
+    expect(first.litres, closeTo(7 + bar - 2.5 * bar, 1e-9));
+    expect(second.litres, closeTo(5 + 2.5 * bar - bar, 1e-9));
+
+    final current = analysis.current!;
+    expect(current.litres, closeTo(12, 1e-9), reason: 'all fuel added');
+    expect(current.kmpl, closeTo(625 / 12, 1e-9));
+    expect(current.uncertaintyLitres, closeTo(math.sqrt2 * 0.5, 1e-9));
+  });
+
+  group('accuracy (owner, Dec 2026)', () {
+    test('half the range ÷ the estimate: ≤10% Very good, ≤20% Good', () {
+      expect(Confidence.forSpread(0.10), Confidence.high);
+      expect(Confidence.forSpread(0.1001), Confidence.medium);
+      expect(Confidence.forSpread(0.20), Confidence.medium);
+      expect(Confidence.forSpread(0.2001), Confidence.low);
+      expect(Confidence.forSpread(null), Confidence.low);
     });
 
-    test('litres to the next level', () {
-      expect(Confidence.litresToNextLevel(1), closeTo(3, 1e-9));
-      expect(Confidence.litresToNextLevel(4.2), closeTo(3.8, 1e-9));
-      expect(Confidence.litresToNextLevel(9), isNull);
+    test('the spread matches the range it describes', () {
+      final band = KmplBand.from(
+        distanceKm: 258,
+        litres: 8.03,
+        uncertaintyLitres: 0.707,
+      );
+      final halfWidth = (band.high! - band.low) / 2;
+      expect(
+        relativeSpread(8.03, 0.707),
+        closeTo(halfWidth / (258 / 8.03), 1e-9),
+      );
     });
+
+    test(
+      'a habit chain (±0.71 L): Good from 3.67 L, Very good from 7.14 L',
+      () {
+        const u = math.sqrt2 * 0.5;
+        expect(litresForSpread(0.20, u), closeTo(3.67, 0.01));
+        expect(litresForSpread(0.10, u), closeTo(7.14, 0.01));
+      },
+    );
   });
 
   test('band has no upper bound when litres <= U', () {

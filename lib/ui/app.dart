@@ -146,12 +146,12 @@ class _HomeShellState extends State<HomeShell> {
         : open != null
         ? (
             'Measuring…',
-            '${open.litres.toStringAsFixed(1)} L logged since your checkpoint',
+            '${open.litres.toStringAsFixed(1)} L logged so far',
             null,
           )
         : (
             'Log a refuel',
-            'Start measuring ${checkpointHabit(state.checkpointLevel)}.',
+            'Add the odometer and gauge to start measuring.',
             null,
           );
     if (summary == _widgetShown) return;
@@ -221,6 +221,9 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (tab) {
           HapticFeedback.selectionClick();
           setState(() => _tab = tab);
+          AppScope.read(context).track('tab_opened', {
+            'tab': const ['home', 'history', 'insights', 'garage'][tab],
+          });
         },
         destinations: const [
           NavigationDestination(

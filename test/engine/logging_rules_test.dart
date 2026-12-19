@@ -8,31 +8,15 @@ void main() {
     const oneBar = AnchorLevel.bars(1);
     const full = AnchorLevel.full();
 
-    test('a refuel at the rider\'s level is a checkpoint, others are not', () {
+    test('"just dropped" is ticked by default at the rider\'s level only', () {
+      expect(isUsualLevel(usual: oneBar, gaugeBars: 1), isTrue);
+      expect(isUsualLevel(usual: oneBar, gaugeBars: 2), isFalse);
+      expect(isUsualLevel(usual: oneBar, gaugeBars: null), isFalse);
       expect(
-        isCheckpoint(checkpoint: oneBar, gaugeBars: 1, isFull: false),
+        isUsualLevel(usual: const AnchorLevel.bars(0), gaugeBars: 0),
         isTrue,
       );
-      expect(
-        isCheckpoint(checkpoint: oneBar, gaugeBars: 2, isFull: false),
-        isFalse,
-      );
-      expect(
-        isCheckpoint(checkpoint: oneBar, gaugeBars: null, isFull: false),
-        isFalse,
-      );
-      expect(
-        isCheckpoint(checkpoint: oneBar, gaugeBars: null, isFull: true),
-        isFalse,
-      );
-      expect(
-        isCheckpoint(checkpoint: full, gaugeBars: null, isFull: true),
-        isTrue,
-      );
-      expect(
-        isCheckpoint(checkpoint: full, gaugeBars: 1, isFull: false),
-        isFalse,
-      );
+      expect(isUsualLevel(usual: full, gaugeBars: 1), isFalse);
     });
 
     test('the level is stored as a short key and read back', () {
@@ -49,11 +33,11 @@ void main() {
       testBike,
     ).openChain;
 
-    test('what a checkpoint does: starts or completes a measurement', () {
-      expect(anchorEffect(null, oneBar), AnchorEffect.startsChain);
-      expect(anchorEffect(open1Bar, oneBar), AnchorEffect.closesChain);
-      expect(anchorEffect(open1Bar, full), AnchorEffect.breaksChain);
-      expect(anchorEffect(open1Bar, null), AnchorEffect.notPossible);
+    test('what an odometer + gauge refuel does: starts or completes a '
+        'measurement', () {
+      expect(anchorEffect(null, isAnchor: true), AnchorEffect.startsChain);
+      expect(anchorEffect(open1Bar, isAnchor: true), AnchorEffect.closesChain);
+      expect(anchorEffect(open1Bar, isAnchor: false), AnchorEffect.notPossible);
     });
   });
 
@@ -153,5 +137,42 @@ void main() {
       final none = analyzeLog(const [], glamour);
       expect(estimateKmLeft(none, glamour), isNull);
     });
+  });
+
+  group('the next-step tip (idea C)', () {
+    const oneBar = AnchorLevel.bars(1);
+    LogAnalysis openWith(double litres) => analyzeLog(
+      (LogBuilder()
+            ..barsAnchor('a', odo: 1000, bars: 1, amount: litres * 100)
+            ..fill('b', 0))
+          .entries,
+      testBike,
+    );
+
+    test('suggests a full tank only when it lifts the accuracy a step', () {
+      // 3 L so far: Rough at the usual 1 bar (±25%), Good if filled full
+      // (±18%).
+      expect(nextStepFor(openWith(3), testBike, oneBar), NextStep.fillToFull);
+      // 5 L: Good either way (±14% / ±10.6%): no tip.
+      expect(nextStepFor(openWith(5), testBike, oneBar), isNull);
+      // 6 L: Good at 1 bar (±12%), Very good full (±8.8%).
+      expect(nextStepFor(openWith(6), testBike, oneBar), NextStep.fillToFull);
+      // 9 L: Very good already.
+      expect(nextStepFor(openWith(9), testBike, oneBar), isNull);
+    });
+
+    test(
+      'never for a rider who fills to the top, or with nothing measuring',
+      () {
+        expect(
+          nextStepFor(openWith(3), testBike, const AnchorLevel.full()),
+          isNull,
+        );
+        expect(
+          nextStepFor(analyzeLog(const [], testBike), testBike, oneBar),
+          isNull,
+        );
+      },
+    );
   });
 }

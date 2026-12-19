@@ -5,6 +5,7 @@ library;
 import 'analysis.dart';
 import 'care.dart';
 import 'chain.dart';
+import 'estimate.dart';
 import 'models.dart';
 
 enum MilestoneKind {
@@ -107,29 +108,34 @@ Milestone _firstMonth(List<RefuelEntry> refuels, DateTime today) {
   );
 }
 
-/// Accuracy reaches "very good" (more than 8 L of accepted measurements
-/// since a service) for the first time.
+/// The mileage since a service reaches Very good accuracy for the first
+/// time. Progress: how close the best period has come (on the precision
+/// scale, 10 = Very good).
 Milestone _veryGood(LogAnalysis analysis) {
   var best = 0.0;
   for (final period in analysis.periods) {
-    var litres = 0.0;
-    for (final chain in period.chains) {
+    for (var i = 0; i < period.chains.length; i++) {
+      final chain = period.chains[i];
       if (!chain.countsTowardEstimate) continue;
-      litres += chain.litres;
-      if (litres > Confidence.highAboveLitres) {
+      final estimate = overallEstimate(period.chains.sublist(0, i + 1))!;
+      if (estimate.confidence == Confidence.high) {
         return Milestone(
           kind: MilestoneKind.veryGoodAccuracy,
           achievedOn: chain.end!.date,
           progress: 1,
         );
       }
+      final precision = Confidence.precision(estimate.spread);
+      if (precision > best) best = precision;
     }
-    if (litres > best) best = litres;
   }
   return Milestone(
     kind: MilestoneKind.veryGoodAccuracy,
     achievedOn: null,
-    progress: (best / Confidence.highAboveLitres).clamp(0.0, 1.0),
+    progress: (best / Confidence.precision(Confidence.veryGoodSpread)).clamp(
+      0.0,
+      1.0,
+    ),
   );
 }
 

@@ -118,7 +118,15 @@ class _TourScreenState extends State<TourScreen> {
 }
 
 List<Widget> _tourPages(AnchorLevel level, int gaugeBars) {
-  final full = level.kind == AnchorKind.full;
+  final sharpest = switch (level) {
+    AnchorLevel(kind: AnchorKind.full) =>
+      'Filling to the top gives the sharpest number.',
+    AnchorLevel(bars: 0) =>
+      'Refuelling just as the last bar goes gives the sharpest number.',
+    _ =>
+      'Refuelling just as it drops to ${levelLabel(level).toLowerCase()} '
+          'gives the sharpest number.',
+  };
   return [
     const _TourPage(
       art: _AmountsArt(),
@@ -128,23 +136,16 @@ List<Widget> _tourPages(AnchorLevel level, int gaugeBars) {
           'nothing to work out.',
     ),
     _TourPage(
-      art: _CheckpointArt(level: level, gaugeBars: gaugeBars),
-      title: full
-          ? 'Your checkpoint: a full tank'
-          : 'Your checkpoint: ${levelLabel(level)}',
-      body: full
-          ? 'When you fill the tank right to the top, that refuel is a '
-                'checkpoint. Only then, type the odometer reading.'
-          : 'When your gauge shows ${levelLabel(level)} before you fill '
-                '(bike upright), that refuel is a checkpoint. Only then, type '
-                'the odometer reading.',
-    ),
-    const _TourPage(
-      art: _MeasureArt(),
-      title: 'Checkpoint to checkpoint',
+      art: _ReadingsArt(level: level, gaugeBars: gaugeBars),
+      title: 'The gauge and the odometer',
       body:
-          'At your next checkpoint, MeraBiKE divides the km ridden by the '
-          'fuel you paid for in between. Top-ups need only the amount.',
+          'Before filling, tap the bars your gauge shows (bike upright). '
+          "Add the odometer whenever you can: that's all MeraBiKE needs.",
+    ),
+    _TourPage(
+      art: const _MeasureArt(),
+      title: 'Refuel at any level',
+      body: 'Any time, any amount. $sharpest',
     ),
     const _TourPage(
       art: _AccuracyArt(),
@@ -277,9 +278,9 @@ class _AmountChip extends StatelessWidget {
   );
 }
 
-/// The rider's gauge with the checkpoint flagged, and the odometer.
-class _CheckpointArt extends StatelessWidget {
-  const _CheckpointArt({required this.level, required this.gaugeBars});
+/// The rider's gauge with their usual level flagged, and the odometer.
+class _ReadingsArt extends StatelessWidget {
+  const _ReadingsArt({required this.level, required this.gaugeBars});
 
   final AnchorLevel level;
   final int gaugeBars;
@@ -323,14 +324,15 @@ class _CheckpointArt extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       const Text(
-        'Odometer: at checkpoints only',
+        'Odometer: whenever you can',
         style: TextStyle(color: Palette.clusterMuted, fontSize: 13),
       ),
     ],
   );
 }
 
-/// Two checkpoints with a top-up between, and the sum.
+/// Two readings at different levels with a top-up between: any level
+/// works. No maths on screen (owner, Dec 2026).
 class _MeasureArt extends StatelessWidget {
   const _MeasureArt();
 
@@ -341,9 +343,9 @@ class _MeasureArt extends StatelessWidget {
       const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Stop(reading: '12,000 km'),
+          _Stop(reading: '12,000 km', gauge: '1 bar'),
           Expanded(child: _TopUp()),
-          _Stop(reading: '12,220 km'),
+          _Stop(reading: '12,220 km', gauge: '3 bars'),
         ],
       ),
       const SizedBox(height: 28),
@@ -357,7 +359,7 @@ class _MeasureArt extends StatelessWidget {
       ),
       const SizedBox(height: 4),
       const Text(
-        '÷ the fuel you paid for = your mileage',
+        'ridden: MeraBiKE works out the rest',
         style: TextStyle(color: Palette.clusterMuted, fontSize: 14),
       ),
     ],
@@ -365,9 +367,10 @@ class _MeasureArt extends StatelessWidget {
 }
 
 class _Stop extends StatelessWidget {
-  const _Stop({required this.reading});
+  const _Stop({required this.reading, required this.gauge});
 
   final String reading;
+  final String gauge;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -389,6 +392,10 @@ class _Stop extends StatelessWidget {
           weight: FontWeight.w600,
           color: Palette.clusterText,
         ),
+      ),
+      Text(
+        gauge,
+        style: const TextStyle(color: Palette.clusterMuted, fontSize: 12),
       ),
     ],
   );

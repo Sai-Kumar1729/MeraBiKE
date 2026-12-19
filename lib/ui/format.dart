@@ -40,11 +40,10 @@ String bandFigure(KmplBand band) {
 
 // One number, or a range. The owner's rule (Phase 5 review): never give an
 // exact figure the data can't back. Below Very good accuracy the rider sees
-// the range and is asked for more refuels; at Very good (more than 8 L
-// measured) the middle of the range is shown as their number, with the
-// range under it.
+// the range and is asked for more refuels; at Very good (the range within
+// ±10%) the middle of the range is shown as their number.
 
-/// True when a result rests on enough fuel to be shown as one number.
+/// True when a result is accurate enough to be shown as one number.
 bool isSingleFigure(Confidence confidence) => confidence == Confidence.high;
 
 /// "32.1" at Very good accuracy, otherwise "29.5–35.2".
@@ -63,27 +62,15 @@ String chainMileage(Chain chain) =>
 String estimateMileage(OverallEstimate e) =>
     mileageText(e.kmpl, e.band, e.confidence);
 
-/// Litres still to measure before the result can be one number: a little
-/// over the Very good mark, never less than 0.1 L while it is short.
-double litresToSingleFigure(double measured) {
-  final short = Confidence.highAboveLitres - measured;
-  if (measured > Confidence.highAboveLitres) return 0;
-  return short < 0.1 ? 0.1 : (short * 10).ceil() / 10;
-}
+/// Under the range, or the one number: what more logging will do. No
+/// method, no maths (owner, Dec 2026).
+String singleFigureNote(Confidence confidence) => isSingleFigure(confidence)
+    ? 'Very good accuracy: this is your number.'
+    : 'Keep logging: a few more refuels give one exact number.';
 
-/// "Log about 3.2 L more for one exact number", or the Very good note.
-String singleFigureNote(double measured) {
-  final more = litresToSingleFigure(measured);
-  return more == 0
-      ? 'Very good accuracy: enough fuel measured for one number.'
-      : 'Keep logging: about ${more.toStringAsFixed(1)} L more fuel to a '
-            'checkpoint gives one exact number.';
-}
-
-// Riders never see engine words (anchor, chain, band, confidence). The
-// plain vocabulary: a checkpoint is a refuel at the rider's gauge level; a
-// measurement runs from one checkpoint to the next; accuracy grows with the
-// litres measured.
+// Riders never see engine words (anchor, chain, band, confidence), nor how
+// the numbers are worked out. A measurement runs from one refuel with an
+// odometer and gauge reading to the next; accuracy grows as it goes.
 
 /// "Rough", "Good", "Very good": how much fuel a result rests on.
 String accuracyLabel(Confidence c) => switch (c) {
@@ -92,11 +79,22 @@ String accuracyLabel(Confidence c) => switch (c) {
   Confidence.high => 'Very good',
 };
 
-/// "1 bar", "Full tank".
+/// "0 bars", "1 bar", "Full tank".
 String levelLabel(AnchorLevel level) => switch (level.kind) {
   AnchorKind.full => 'Full tank',
   AnchorKind.prefill => level.bars == 1 ? '1 bar' : '${level.bars} bars',
 };
+
+/// What the gauge read at a refuel: "1 bar", "1 bar, just dropped",
+/// "Full", "Ran out"; null when not read.
+String? gaugeReadingLabel(RefuelEntry r) {
+  if (r.isFull) return 'Full';
+  if (r.ranOut) return 'Ran out';
+  final bars = r.gaugeBars;
+  if (bars == null) return null;
+  final label = bars == 1 ? '1 bar' : '$bars bars';
+  return r.justDropped ? '$label, just dropped' : label;
+}
 
 /// When the rider refuels: "when the gauge drops to 1 bar".
 String checkpointHabit(AnchorLevel level) => level.kind == AnchorKind.full
@@ -116,10 +114,10 @@ String statusLabel(Chain chain) => switch (chain.status) {
 
 String breakReasonText(BreakReason reason) => switch (reason) {
   BreakReason.service => 'Stopped by a service.',
-  BreakReason.levelChanged => 'Stopped when your checkpoint level changed.',
   BreakReason.odometerNotIncreasing =>
-    "The odometer didn't go up between the checkpoints: check the readings.",
-  BreakReason.noFuelCounted => 'No fuel was logged in between.',
+    "The odometer didn't go up between these refuels: check the readings.",
+  BreakReason.noFuelBurned =>
+    "The fuel didn't add up: check the gauge readings and amounts.",
 };
 
 /// "1 Nov – 12 Nov", or "1 Nov – now" while measuring.
@@ -350,7 +348,7 @@ List<CareSuggestion> careSuggestions(BikeModel? model, CareItem item) {
       : CareSuggestion(
           title: 'Typical for a commuter bike',
           interval: defaultCareIntervals[item]!,
-          why: model == null
+          why: model == null || model.care.isEmpty
               ? "A starting point. Your owner's manual has your bike's own "
                     'schedule.'
               : "${model.maker}'s schedule doesn't list this; a common "
@@ -403,7 +401,7 @@ String careDetail(CareStatus status) {
 
 String milestoneTitle(MilestoneKind kind) => switch (kind) {
   MilestoneKind.firstRefuel => 'First refuel',
-  MilestoneKind.firstCheckpoint => 'First checkpoint',
+  MilestoneKind.firstCheckpoint => 'Measuring started',
   MilestoneKind.firstResult => 'Real mileage',
   MilestoneKind.fiveRefuels => 'Five refuels',
   MilestoneKind.firstCare => 'Caring owner',
@@ -421,8 +419,7 @@ String milestoneDetail(MilestoneKind kind) => switch (kind) {
   MilestoneKind.fiveRefuels => 'Five refuels in your history.',
   MilestoneKind.firstCare => 'You logged a service or some care.',
   MilestoneKind.firstMonth => 'A whole month: your first report is ready.',
-  MilestoneKind.veryGoodAccuracy =>
-    'More than 8 litres measured since your last service.',
+  MilestoneKind.veryGoodAccuracy => 'Your mileage reached Very good accuracy.',
   MilestoneKind.thousandKm => '1,000 km between your odometer readings.',
   MilestoneKind.twentyFiveRefuels => '25 refuels in your history.',
   MilestoneKind.sixMonths => 'Six months of your bike\'s history.',

@@ -730,6 +730,45 @@ class $LogEntriesTable extends LogEntries
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _ranOutMeta = const VerificationMeta('ranOut');
+  @override
+  late final GeneratedColumn<bool> ranOut = GeneratedColumn<bool>(
+    'ran_out',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("ran_out" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _justDroppedMeta = const VerificationMeta(
+    'justDropped',
+  );
+  @override
+  late final GeneratedColumn<bool> justDropped = GeneratedColumn<bool>(
+    'just_dropped',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("just_dropped" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _pumpLitresMeta = const VerificationMeta(
+    'pumpLitres',
+  );
+  @override
+  late final GeneratedColumn<double> pumpLitres = GeneratedColumn<double>(
+    'pump_litres',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -744,6 +783,9 @@ class $LogEntriesTable extends LogEntries
     isAnchor,
     note,
     fuelGrade,
+    ranOut,
+    justDropped,
+    pumpLitres,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -835,6 +877,27 @@ class $LogEntriesTable extends LogEntries
         fuelGrade.isAcceptableOrUnknown(data['fuel_grade']!, _fuelGradeMeta),
       );
     }
+    if (data.containsKey('ran_out')) {
+      context.handle(
+        _ranOutMeta,
+        ranOut.isAcceptableOrUnknown(data['ran_out']!, _ranOutMeta),
+      );
+    }
+    if (data.containsKey('just_dropped')) {
+      context.handle(
+        _justDroppedMeta,
+        justDropped.isAcceptableOrUnknown(
+          data['just_dropped']!,
+          _justDroppedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pump_litres')) {
+      context.handle(
+        _pumpLitresMeta,
+        pumpLitres.isAcceptableOrUnknown(data['pump_litres']!, _pumpLitresMeta),
+      );
+    }
     return context;
   }
 
@@ -892,6 +955,18 @@ class $LogEntriesTable extends LogEntries
         DriftSqlType.string,
         data['${effectivePrefix}fuel_grade'],
       ),
+      ranOut: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}ran_out'],
+      )!,
+      justDropped: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}just_dropped'],
+      )!,
+      pumpLitres: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}pump_litres'],
+      ),
     );
   }
 
@@ -915,11 +990,23 @@ class LogRow extends DataClass implements Insertable<LogRow> {
   final double? pricePerLitre;
   final int? gaugeBars;
   final bool isFull;
+
+  /// Written for older readers only: the engine works it out from the
+  /// odometer and gauge reading since schema 4.
   final bool isAnchor;
   final String note;
 
   /// A `FuelGrade` name, or null when not recorded. Added in schema 2.
   final String? fuelGrade;
+
+  /// The bike ran out of fuel before this refuel. Added in schema 4.
+  final bool ranOut;
+
+  /// The bars reading was taken just as a bar went off. Added in schema 4.
+  final bool justDropped;
+
+  /// Litres the pump showed, when typed. Added in schema 5.
+  final double? pumpLitres;
   const LogRow({
     required this.id,
     required this.position,
@@ -933,6 +1020,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
     required this.isAnchor,
     required this.note,
     this.fuelGrade,
+    required this.ranOut,
+    required this.justDropped,
+    this.pumpLitres,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -958,6 +1048,11 @@ class LogRow extends DataClass implements Insertable<LogRow> {
     map['note'] = Variable<String>(note);
     if (!nullToAbsent || fuelGrade != null) {
       map['fuel_grade'] = Variable<String>(fuelGrade);
+    }
+    map['ran_out'] = Variable<bool>(ranOut);
+    map['just_dropped'] = Variable<bool>(justDropped);
+    if (!nullToAbsent || pumpLitres != null) {
+      map['pump_litres'] = Variable<double>(pumpLitres);
     }
     return map;
   }
@@ -986,6 +1081,11 @@ class LogRow extends DataClass implements Insertable<LogRow> {
       fuelGrade: fuelGrade == null && nullToAbsent
           ? const Value.absent()
           : Value(fuelGrade),
+      ranOut: Value(ranOut),
+      justDropped: Value(justDropped),
+      pumpLitres: pumpLitres == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pumpLitres),
     );
   }
 
@@ -1007,6 +1107,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
       isAnchor: serializer.fromJson<bool>(json['isAnchor']),
       note: serializer.fromJson<String>(json['note']),
       fuelGrade: serializer.fromJson<String?>(json['fuelGrade']),
+      ranOut: serializer.fromJson<bool>(json['ranOut']),
+      justDropped: serializer.fromJson<bool>(json['justDropped']),
+      pumpLitres: serializer.fromJson<double?>(json['pumpLitres']),
     );
   }
   @override
@@ -1025,6 +1128,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
       'isAnchor': serializer.toJson<bool>(isAnchor),
       'note': serializer.toJson<String>(note),
       'fuelGrade': serializer.toJson<String?>(fuelGrade),
+      'ranOut': serializer.toJson<bool>(ranOut),
+      'justDropped': serializer.toJson<bool>(justDropped),
+      'pumpLitres': serializer.toJson<double?>(pumpLitres),
     };
   }
 
@@ -1041,6 +1147,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
     bool? isAnchor,
     String? note,
     Value<String?> fuelGrade = const Value.absent(),
+    bool? ranOut,
+    bool? justDropped,
+    Value<double?> pumpLitres = const Value.absent(),
   }) => LogRow(
     id: id ?? this.id,
     position: position ?? this.position,
@@ -1056,6 +1165,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
     isAnchor: isAnchor ?? this.isAnchor,
     note: note ?? this.note,
     fuelGrade: fuelGrade.present ? fuelGrade.value : this.fuelGrade,
+    ranOut: ranOut ?? this.ranOut,
+    justDropped: justDropped ?? this.justDropped,
+    pumpLitres: pumpLitres.present ? pumpLitres.value : this.pumpLitres,
   );
   LogRow copyWithCompanion(LogEntriesCompanion data) {
     return LogRow(
@@ -1073,6 +1185,13 @@ class LogRow extends DataClass implements Insertable<LogRow> {
       isAnchor: data.isAnchor.present ? data.isAnchor.value : this.isAnchor,
       note: data.note.present ? data.note.value : this.note,
       fuelGrade: data.fuelGrade.present ? data.fuelGrade.value : this.fuelGrade,
+      ranOut: data.ranOut.present ? data.ranOut.value : this.ranOut,
+      justDropped: data.justDropped.present
+          ? data.justDropped.value
+          : this.justDropped,
+      pumpLitres: data.pumpLitres.present
+          ? data.pumpLitres.value
+          : this.pumpLitres,
     );
   }
 
@@ -1090,7 +1209,10 @@ class LogRow extends DataClass implements Insertable<LogRow> {
           ..write('isFull: $isFull, ')
           ..write('isAnchor: $isAnchor, ')
           ..write('note: $note, ')
-          ..write('fuelGrade: $fuelGrade')
+          ..write('fuelGrade: $fuelGrade, ')
+          ..write('ranOut: $ranOut, ')
+          ..write('justDropped: $justDropped, ')
+          ..write('pumpLitres: $pumpLitres')
           ..write(')'))
         .toString();
   }
@@ -1109,6 +1231,9 @@ class LogRow extends DataClass implements Insertable<LogRow> {
     isAnchor,
     note,
     fuelGrade,
+    ranOut,
+    justDropped,
+    pumpLitres,
   );
   @override
   bool operator ==(Object other) =>
@@ -1125,7 +1250,10 @@ class LogRow extends DataClass implements Insertable<LogRow> {
           other.isFull == this.isFull &&
           other.isAnchor == this.isAnchor &&
           other.note == this.note &&
-          other.fuelGrade == this.fuelGrade);
+          other.fuelGrade == this.fuelGrade &&
+          other.ranOut == this.ranOut &&
+          other.justDropped == this.justDropped &&
+          other.pumpLitres == this.pumpLitres);
 }
 
 class LogEntriesCompanion extends UpdateCompanion<LogRow> {
@@ -1141,6 +1269,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
   final Value<bool> isAnchor;
   final Value<String> note;
   final Value<String?> fuelGrade;
+  final Value<bool> ranOut;
+  final Value<bool> justDropped;
+  final Value<double?> pumpLitres;
   const LogEntriesCompanion({
     this.id = const Value.absent(),
     this.position = const Value.absent(),
@@ -1154,6 +1285,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
     this.isAnchor = const Value.absent(),
     this.note = const Value.absent(),
     this.fuelGrade = const Value.absent(),
+    this.ranOut = const Value.absent(),
+    this.justDropped = const Value.absent(),
+    this.pumpLitres = const Value.absent(),
   });
   LogEntriesCompanion.insert({
     this.id = const Value.absent(),
@@ -1168,6 +1302,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
     this.isAnchor = const Value.absent(),
     this.note = const Value.absent(),
     this.fuelGrade = const Value.absent(),
+    this.ranOut = const Value.absent(),
+    this.justDropped = const Value.absent(),
+    this.pumpLitres = const Value.absent(),
   }) : position = Value(position),
        kind = Value(kind),
        date = Value(date);
@@ -1184,6 +1321,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
     Expression<bool>? isAnchor,
     Expression<String>? note,
     Expression<String>? fuelGrade,
+    Expression<bool>? ranOut,
+    Expression<bool>? justDropped,
+    Expression<double>? pumpLitres,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1198,6 +1338,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
       if (isAnchor != null) 'is_anchor': isAnchor,
       if (note != null) 'note': note,
       if (fuelGrade != null) 'fuel_grade': fuelGrade,
+      if (ranOut != null) 'ran_out': ranOut,
+      if (justDropped != null) 'just_dropped': justDropped,
+      if (pumpLitres != null) 'pump_litres': pumpLitres,
     });
   }
 
@@ -1214,6 +1357,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
     Value<bool>? isAnchor,
     Value<String>? note,
     Value<String?>? fuelGrade,
+    Value<bool>? ranOut,
+    Value<bool>? justDropped,
+    Value<double?>? pumpLitres,
   }) {
     return LogEntriesCompanion(
       id: id ?? this.id,
@@ -1228,6 +1374,9 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
       isAnchor: isAnchor ?? this.isAnchor,
       note: note ?? this.note,
       fuelGrade: fuelGrade ?? this.fuelGrade,
+      ranOut: ranOut ?? this.ranOut,
+      justDropped: justDropped ?? this.justDropped,
+      pumpLitres: pumpLitres ?? this.pumpLitres,
     );
   }
 
@@ -1270,6 +1419,15 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
     if (fuelGrade.present) {
       map['fuel_grade'] = Variable<String>(fuelGrade.value);
     }
+    if (ranOut.present) {
+      map['ran_out'] = Variable<bool>(ranOut.value);
+    }
+    if (justDropped.present) {
+      map['just_dropped'] = Variable<bool>(justDropped.value);
+    }
+    if (pumpLitres.present) {
+      map['pump_litres'] = Variable<double>(pumpLitres.value);
+    }
     return map;
   }
 
@@ -1287,7 +1445,10 @@ class LogEntriesCompanion extends UpdateCompanion<LogRow> {
           ..write('isFull: $isFull, ')
           ..write('isAnchor: $isAnchor, ')
           ..write('note: $note, ')
-          ..write('fuelGrade: $fuelGrade')
+          ..write('fuelGrade: $fuelGrade, ')
+          ..write('ranOut: $ranOut, ')
+          ..write('justDropped: $justDropped, ')
+          ..write('pumpLitres: $pumpLitres')
           ..write(')'))
         .toString();
   }
@@ -2437,6 +2598,9 @@ typedef $$LogEntriesTableCreateCompanionBuilder = LogEntriesCompanion Function({
   Value<bool> isAnchor,
   Value<String> note,
   Value<String?> fuelGrade,
+  Value<bool> ranOut,
+  Value<bool> justDropped,
+  Value<double?> pumpLitres,
 });
 typedef $$LogEntriesTableUpdateCompanionBuilder = LogEntriesCompanion Function({
   Value<int> id,
@@ -2451,6 +2615,9 @@ typedef $$LogEntriesTableUpdateCompanionBuilder = LogEntriesCompanion Function({
   Value<bool> isAnchor,
   Value<String> note,
   Value<String?> fuelGrade,
+  Value<bool> ranOut,
+  Value<bool> justDropped,
+  Value<double?> pumpLitres,
 });
 
 class $$LogEntriesTableFilterComposer
@@ -2519,6 +2686,21 @@ class $$LogEntriesTableFilterComposer
 
   ColumnFilters<String> get fuelGrade => $composableBuilder(
     column: $table.fuelGrade,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get ranOut => $composableBuilder(
+    column: $table.ranOut,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get justDropped => $composableBuilder(
+    column: $table.justDropped,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get pumpLitres => $composableBuilder(
+    column: $table.pumpLitres,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2591,6 +2773,21 @@ class $$LogEntriesTableOrderingComposer
     column: $table.fuelGrade,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get ranOut => $composableBuilder(
+    column: $table.ranOut,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get justDropped => $composableBuilder(
+    column: $table.justDropped,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get pumpLitres => $composableBuilder(
+    column: $table.pumpLitres,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LogEntriesTableAnnotationComposer
@@ -2639,6 +2836,19 @@ class $$LogEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get fuelGrade =>
       $composableBuilder(column: $table.fuelGrade, builder: (column) => column);
+
+  GeneratedColumn<bool> get ranOut =>
+      $composableBuilder(column: $table.ranOut, builder: (column) => column);
+
+  GeneratedColumn<bool> get justDropped => $composableBuilder(
+    column: $table.justDropped,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get pumpLitres => $composableBuilder(
+    column: $table.pumpLitres,
+    builder: (column) => column,
+  );
 }
 
 class $$LogEntriesTableTableManager
@@ -2681,6 +2891,9 @@ class $$LogEntriesTableTableManager
                 Value<bool> isAnchor = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 Value<String?> fuelGrade = const Value.absent(),
+                Value<bool> ranOut = const Value.absent(),
+                Value<bool> justDropped = const Value.absent(),
+                Value<double?> pumpLitres = const Value.absent(),
               }) => LogEntriesCompanion(
                 id: id,
                 position: position,
@@ -2694,6 +2907,9 @@ class $$LogEntriesTableTableManager
                 isAnchor: isAnchor,
                 note: note,
                 fuelGrade: fuelGrade,
+                ranOut: ranOut,
+                justDropped: justDropped,
+                pumpLitres: pumpLitres,
               ),
           createCompanionCallback:
               ({
@@ -2709,6 +2925,9 @@ class $$LogEntriesTableTableManager
                 Value<bool> isAnchor = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 Value<String?> fuelGrade = const Value.absent(),
+                Value<bool> ranOut = const Value.absent(),
+                Value<bool> justDropped = const Value.absent(),
+                Value<double?> pumpLitres = const Value.absent(),
               }) => LogEntriesCompanion.insert(
                 id: id,
                 position: position,
@@ -2722,6 +2941,9 @@ class $$LogEntriesTableTableManager
                 isAnchor: isAnchor,
                 note: note,
                 fuelGrade: fuelGrade,
+                ranOut: ranOut,
+                justDropped: justDropped,
+                pumpLitres: pumpLitres,
               ),
           withReferenceMapper: (p0) => p0
               .map(
