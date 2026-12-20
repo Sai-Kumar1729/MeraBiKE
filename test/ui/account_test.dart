@@ -41,6 +41,7 @@ void main() {
     await h.tap(tester, find.text('Get started'));
     await signIn(h, tester);
 
+    await h.aboutYou(tester);
     expect(find.text('Which bike do you ride?'), findsOneWidget);
     await h.pickBike(tester, 'Hero Glamour');
     await h.tap(tester, find.text('Start measuring'));
@@ -101,7 +102,7 @@ void main() {
     await h.enter(tester, 'Phone number', '9876543210');
     await h.tap(tester, find.text('Send code'));
 
-    expect(find.text('Which bike do you ride?'), findsOneWidget);
+    expect(find.text('What should we call you?'), findsOneWidget);
     expect(h.state.phoneNumber, '+919876543210');
   });
 
@@ -116,7 +117,7 @@ void main() {
     // One line at a time: the first-refuel milestone, then the nudge.
     expect(find.text('Milestone: First refuel'), findsOneWidget);
     expect(find.text('Keep your data safe'), findsNothing);
-    await h.tap(tester, find.text('Nice'));
+    await h.celebrateMilestones(tester);
     expect(find.text('Keep your data safe'), findsOneWidget);
 
     await h.tap(tester, find.byTooltip('Not now'));

@@ -62,15 +62,27 @@ Build the APK as usual. Then:
   **Firestore → community**, named by the rider's id.
 - Turn on **Share how I use the app**. Events show in **Analytics → Realtime**
   (or **DebugView**) within minutes.
+- On a new install, tap **Allow** on "Please allow MeraBiKE to collect your
+  logs" (or turn on **Help improve MeraBiKE** in Sharing and privacy). A
+  document appears under **Firestore → riderLogs** (v4.1.4).
+- **Settings → Send feedback**: a document appears under **Firestore →
+  feedback**.
 
 ## Where to find the data
 
 - **Riders' names and mileage:** Firestore → `community`. Each document is
   one rider: their chosen name, bike model, current range, fuel measured,
   and up to 30 results by month.
+- **Riders' logs (v4.1.4):** Firestore → `riderLogs`. One document per
+  rider who tapped Allow: name, city, bike model, app version, refuel
+  count, current mileage range, and `log`: their whole log (bike, refuels,
+  odometer readings, services, care) as backup JSON. It never includes
+  the phone number, the number plate or a location.
+- **Feedback (v4.1.4):** Firestore → `feedback`, one document per message,
+  with the rider's name, bike, app version and their id.
 - **Usage:** Analytics → Events (tab_opened, refuel_logged, result_shown,
   care_logged, service_logged, reminders_saved, card_shared,
-  rankings_opened, app_problem).
+  rankings_opened, feedback_sent, app_problem).
 
 ## Before publishing on the Play Store
 
@@ -81,7 +93,9 @@ Build the APK as usual. Then:
   Personal Data Protection Act expects this notice.
 - **Data safety form:** declare the following, all optional:
   - name;
-  - app activity (usage);
+  - approximate location: the city the rider picks (v4.1.4);
+  - app activity (usage), and the rider's logs (v4.1.4);
+  - feedback messages (v4.1.4);
   - app info and performance (problems);
   - "other" for mileage;
   - the phone number, if sign-in is on.

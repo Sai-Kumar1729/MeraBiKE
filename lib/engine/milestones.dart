@@ -49,7 +49,7 @@ List<Milestone> milestones({
   required List<CareRecord> care,
   required DateTime today,
 }) {
-  final refuels = log.whereType<RefuelEntry>().toList();
+  final refuels = log.fills.toList();
   Milestone count(MilestoneKind kind, int n) => Milestone(
     kind: kind,
     achievedOn: refuels.length >= n ? refuels[n - 1].date : null,

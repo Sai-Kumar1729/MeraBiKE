@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mera_bike/engine/engine.dart';
-import 'package:mera_bike/ui/bike_art.dart';
 
 import 'harness.dart';
 
@@ -50,7 +49,7 @@ void main() {
 
     await h.tap(tester, find.text('Home'));
     expect(find.text('Milestone: Caring owner'), findsOneWidget);
-    await h.tap(tester, find.text('Nice'));
+    await h.celebrateMilestones(tester);
     expect(find.text('Milestone: Caring owner'), findsNothing);
     expect(h.state.newMilestones, isEmpty);
   });
@@ -107,27 +106,28 @@ void main() {
     expect(h.state.bikeName, 'Kaali');
   });
 
-  testWidgets('bike details: the picture can take the bike\'s own colour, '
-      'and go back to its usual one', (tester) async {
+  testWidgets('the picture follows the engine size: a listed model by its '
+      'cc, an unlisted bike by the rider\'s answer (v4.1.5)', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester, today: today);
-    final usual = h.state.bikeLook.paint;
-    expect(h.state.bikeColour, usual);
-
+    // The Glamour is 124.7 cc: the commuter picture; no colour to pick.
+    expect(h.state.engineSize, EngineSize.below150);
     await h.tap(tester, find.text('Garage'));
     await h.tap(tester, find.byTooltip('Edit bike details'));
-    await h.tap(tester, find.byTooltip('Yellow'));
-    expect(find.text('Yellow'), findsOneWidget);
+    expect(find.text('Colour'), findsNothing);
     await h.tap(tester, find.text('Save'));
-    final yellow = bikePaints.firstWhere((p) => p.$1 == 'Yellow').$2;
-    expect(h.state.bikePaint, yellow.toARGB32());
-    expect(h.state.bikeColour, yellow.toARGB32());
 
-    await h.tap(tester, find.byTooltip('Edit bike details'));
-    await h.tap(tester, find.byTooltip('Its usual colour'));
-    await h.tap(tester, find.text('Save'));
-    expect(h.state.bikePaint, isNull);
-    expect(h.state.bikeColour, usual);
+    final fresh = AppHarness();
+    await fresh.launchFresh(tester);
+    await fresh.tap(tester, find.text('Get started'));
+    await fresh.aboutYou(tester);
+    await fresh.pickBike(tester, "My bike isn't listed");
+    expect(find.text('Engine size'), findsOneWidget);
+    await fresh.enter(tester, 'Bike name', 'Royal Enfield Hunter 350');
+    await fresh.tap(tester, find.text('150 cc or more'));
+    await fresh.enter(tester, 'Tank capacity', '13');
+    await fresh.tap(tester, find.text('Start measuring'));
+    expect(fresh.state.engineSize, EngineSize.from150);
   });
 
   testWidgets('early in a month, Home offers last month\'s report until it '

@@ -28,6 +28,9 @@ Future<void> main() async {
   final catalog = parseBikeCatalog(
     await rootBundle.loadString('assets/bikes.json'),
   );
+  final prices = parseCityPrices(
+    await rootBundle.loadString('assets/fuel_prices.json'),
+  );
   final firebase = await _startFirebase();
   final state = AppState(
     MileageRepository(AppDatabase.onDevice()),
@@ -36,6 +39,7 @@ Future<void> main() async {
     community: firebase ? FirebaseCommunity() : const NoCommunity(),
     usage: firebase ? FirebaseUsageStats() : const NoUsageStats(),
     notifier: await LocalNotifier.start() ?? const NoNotifier(),
+    prices: prices,
   );
   await state.load();
   state.watchAccount();

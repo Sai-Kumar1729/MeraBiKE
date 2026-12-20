@@ -8,6 +8,7 @@ export 'chain.dart';
 export 'community.dart';
 export 'discoveries.dart';
 export 'estimate.dart';
+export 'fuel_prices.dart';
 export 'gauge.dart';
 export 'insights.dart';
 export 'logging_rules.dart';

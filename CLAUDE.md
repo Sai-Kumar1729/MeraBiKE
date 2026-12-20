@@ -4,8 +4,9 @@ Android app (Flutter) that estimates a motorcycle's real fuel mileage from
 partial refuels, without full-tank tests. Started as the owner's personal
 app; since Phase 4 it is built as a product for any rider in India. Works
 fully offline. Optional sign-in (phone number + SMS code) keeps a cloud copy
-of the rider's data. No GPS, no ads. Sharing mileage (for bike rankings) and
-app usage stats happen only with the rider's yes (Dec 2026).
+of the rider's data. No GPS, no ads. Sharing mileage (for bike rankings),
+app usage stats and collecting the rider's logs (v4.1.4) happen only with
+the rider's yes (Dec 2026).
 
 ## Working agreement
 
@@ -174,7 +175,8 @@ is not (`expectPlainWords` checks both).
 - Km left ("Range left", approximate): the level at the chain's start
   reading + litres added since − distance ÷ km/L, at the
   current estimate (or the middle of the fence before there is one), as of
-  the latest odometer reading. Shown on Home only while measuring.
+  the latest odometer reading. Shown on Home only while measuring (since
+  v4.1.4 as a tile, not the one line).
 - Export/import: JSON via Android's own Save as / Open dialogs (Kotlin
   MethodChannel `merabike/android`), in Settings → Advanced. Import replaces
   all data after confirmation and keeps entry ids so decisions still apply.
@@ -244,15 +246,17 @@ is not (`expectPlainWords` checks both).
   report; an unusual measurement; the sharing offer; the sign-in nudge;
   bike care due; the next-step tip; range left; the day's discovery (not
   this month's spend). Short-lived, one-tap items go before what stays
-  until the rider acts, so nothing is hidden for good. No money on Home:
-  spend and ₹/km live in Insights (spend once, by month), the bike in
-  Garage (its card no longer repeats the mileage). No red banners.
+  until the rider acts, so nothing is hidden for good. Since v4.1.4 four
+  tiles follow (this month's spend, the petrol price, the odometer, range
+  left), and "Tip: add today's odometer" sits where range left was; ₹/km
+  stays in Insights, the bike in Garage (its card no longer repeats the
+  mileage). No red banners.
 - Next-step tip (idea C, `nextStepFor`): "Tip: fill to the top next time"
   only while a Full reading would lift the measurement in progress a whole
   accuracy step above the rider's usual level. Never for riders who fill
   to the top.
 - Tabs: Home, History, Insights, Settings (account, my bike and refuel
-  habit, reminders, how it works, Advanced: gauge precision U, odometer
+  habit, reminders, Advanced: gauge precision U, odometer
   digits, backup file). Phase 5 replaced the Settings tab with Garage;
   Settings opens from a gear on Home and Garage.
 - Account: Firebase Auth phone sign-in (SMS code, no password). One
@@ -337,8 +341,8 @@ is not (`expectPlainWords` checks both).
   version 2 adds care; version 1 files still load.
 - Sync compares data without the screen-state settings (milestonesSeen,
   reportSeen, signInNudgeDismissed, themeMode, phoneReminders,
-  notificationsAsked, tourSeen, and the sharing choices: shareResults,
-  shareUsage, riderName, sharingAsked).
+  notificationsAsked, tourSeen, pointersSeen, and the sharing choices:
+  shareResults, shareUsage, riderName, sharingAsked, shareLogs).
 - Not built: several bikes, same-bike benchmark, bike photo (each needs the
   owner's go-ahead or a backend); the mileage-drop checklist and per-pump
   comparison (owner said wait).
@@ -404,9 +408,10 @@ is not (`expectPlainWords` checks both).
   Skip on every page but the last; Back also ends it. Shown once, only to a rider
   with no refuels (`tourSeen`, screen-state); Settings → "Take the tour"
   replays it.
-- Log refuel never says a bare "optional" for the odometer: it says
-  "Add it whenever you can." (or, pre-filled, "Shows your last reading:
-  change it to today's whenever you can.").
+- Log refuel never says a bare "optional" for the odometer. Since v4.1.4
+  it says "Your mileage needs the odometer now and at a later refuel." (or,
+  pre-filled, "Shows your last reading: change it to today's. Your mileage
+  needs it."); editing says "Add it whenever you can."
 
 ## Every commuter bike (10 Dec 2026, v4.1.3; pending the owner's review)
 
@@ -426,24 +431,104 @@ and everything".
 - `withCatalogModel` (at load) gives a stored listed bike the catalog's
   current expected range and gauge levels. Before v4.1.3 a bike kept the
   range from its setup day. An unlisted bike keeps its own.
-- Pictures (`BikeArt`) are drawn in code from `look` (headlamp visor /
-  round / cowl / sharp / fairing; tank slim / shrouded / muscular; seat
-  single / stepped / split; tail classic / raised; wheels alloy / spoke;
-  frontDisc, exhaust long / short / underbelly, shock twin / mono, guard,
-  drl, chrome, rack, and `paint` #RRGGBB).
-  - Each model's look is unique (tested).
-  - They are realistic coloured side views of our own drawing: no logos,
-    badges or decals, and the name stays as text.
-  - They are drawn for graphite: `BikeBadge` puts one on a graphite tile
-    for light pages.
+- Pictures: since v4.1.5 the owner's two photos (see "The owner's bike
+  pictures"). v4.1.3's pictures drawn in code from a per-model `look`
+  are gone (they are in git history, commit ca0bac7).
   - They show at Home's top left (beside the name), in Garage, in the bike
-    picker and under "Your bike".
+    picker and under "Your bike"; `BikeBadge` puts one on a graphite tile
+    for light pages.
 - The bike picker (`bike_picker_screen.dart`) is a full screen with a
   search box, the bikes grouped by maker with their pictures, and "My
   bike isn't listed" on top. It replaced the dropdown.
-- The rider's own colour: Garage → bike details → Colour has 14 colours
-  plus "Its usual colour" (`bikePaint` setting, `#RRGGBB`; unset means the
-  model's colour). It is bike data, so it syncs.
+- The rider's own colour (Garage → bike details → Colour, `bikePaint`)
+  was removed in v4.1.5: a photo can't be recoloured. A stored
+  `bikePaint` is left alone and no longer read.
+
+## The owner's v4.1.3 feedback (19 Dec 2026, v4.1.4; pending the owner's review)
+
+Details: `docs/phase5-changelog.md`. The bike picture followed in v4.1.5
+(see "The owner's bike pictures").
+
+- Odometer at the start and the end: Log refuel's helper says so, and a
+  first refuel saved without odometer and gauge (no measurement open)
+  asks once: "Add them" or "Save without". The tour's page 2 says so.
+- Odometer reading any time (`RefuelFormScreen(reading: true)`, "Update
+  odometer"): amount 0, no pump litres (`RefuelEntry.isReading`). With a
+  gauge it is an anchor that adds no fuel, so the rule is unchanged.
+  Readings never count as refuels: use `log.fills` (models.dart), not
+  `whereType<RefuelEntry>()`, for counts, spend, prices, milestones and
+  discoveries; `analyzeLog` still sees them.
+- "How MeraBiKE works" removed (`how_it_works.dart` deleted).
+- Home tiles (`home_tiles.dart`): this month's spend (owner OK'd money on
+  Home), Petrol (own price, else the city's "as of" date; tap to type
+  one: `savePrice`), Odometer (Update), Range left while measuring, else
+  Last refuel. "Tip: add today's odometer" when measuring and the last
+  reading is 3+ days old.
+- City prices: setup's "About you" asks the name and the city (14 cities
+  or "Another city"; settings `riderName`, `city`). A new refuel starts at
+  the last price paid, else the city's (`startingPrice`).
+- History: Log refuel and Log a service on top (no FAB there), the
+  feeding bike (`FeedStrip`), the log in its own 460-high scroll box, a
+  chart of the last 8 refuels.
+- Insights: spend drills month → weeks (1–7, 8–14, 15–21, 22–28, 29–end;
+  `weeklySpend`) → days (`dailySpend`).
+- Milestones: "Celebrate" on Home's line, or an earned badge in Garage,
+  opens the confetti blast (`confetti.dart`, custom painter); its "Nice"
+  marks them seen.
+- Loading screen at every launch: 1.5 s, tap to skip, the rider's bike
+  and one random tip (`loadingTips`). `MeraBikeApp(loading: false)` in
+  tests.
+- Pointers (`coach_marks.dart`) after the tour, or once for riders who
+  had it: Log refuel, Odometer, Garage; Skip ends them (`pointersSeen`).
+  The test harness starts with them seen unless `AppHarness(pointers:
+  true)`.
+- Collected logs (owner: "please grant permission to track your logs for
+  better improvements"): asked once at setup, only in cloud builds:
+  "Please allow MeraBiKE to collect your logs", Allow / Not now
+  (`shareLogs`). Allow also turns on usage stats. Firestore
+  `riderLogs/{uid}`: name, city, model, listed, appVersion, refuels,
+  kmpl/low/high, and `log` (compact backup JSON with only checkpointLevel,
+  careIntervals, city and bikeEngine from settings: never the number plate,
+  phone number or a location). Replaced on every change; off deletes it.
+  Switch: Sharing and privacy → "Help improve MeraBiKE".
+- Feedback: Settings → Send feedback (cloud builds only), Firestore
+  `feedback` (text ≤ 2000, name, model, appVersion, uid).
+- The owner must set up Firebase and add `google-services.json` for the
+  logs, feedback, sign-in and rankings to work (`docs/firebase-setup.md`).
+
+## The owner's bike pictures (19 Dec 2026, v4.1.5; pending the owner's review)
+
+The owner sent two images ("take these images"): one for bikes below
+150 cc, one for 150 cc and above. They replace the drawn pictures.
+
+- Files: `assets/bikes/below150.webp` (a black commuter with red graphics,
+  three-quarter view) and `from150.webp` (a black retro roadster with a
+  cream tank panel, side view).
+  - Their backgrounds were already transparent. They are trimmed to the
+    bike and scaled to the same height and ground line on a 3:2 canvas
+    (1050×700, WebP, about 135 KB each).
+  - Checked for logos, badges and text (tank, engine, exhaust,
+    headlamps): none. The name stays as text.
+- Which picture: `EngineSize.ofCc` (bike_catalog.dart), 150 cc and up is
+  `from150`.
+  - Each listed model has `cc` in bikes.json: displacement as the makers
+    publish it, filled in from Claude's knowledge, not re-read online.
+    Only the picture depends on it. Only the Honda Unicorn and SP 160
+    (162.71 cc) are 150 or more.
+  - The Pulsar 150 (149.5 cc) and FZ-S Fi (149 cc) get the commuter
+    picture. Raise this with the owner.
+  - An unlisted bike: "Your bike" (and Settings → my bike, the same
+    form) asks "Engine size": Below 150 cc / 150 cc or more. It is the
+    `bikeEngine` setting (`EngineSize.name`; unset counts as below), bike
+    data, so it syncs; it is cleared when a listed model is picked.
+    `AppState.engineSize` gives the bike's.
+- The bikes are black, so on graphite `BikeArt` lays a soft oval of light
+  behind them (`_Spotlight`, fading out inside the frame).
+- History's strip: the bike parks further left and the litres float up
+  on its right, where the drop was (the photo fills the strip's height).
+- The loading screen decodes both pictures while it shows.
+- Removed: the drawn pictures (`BikeLook`, `look` in bikes.json,
+  `tool/screenshots/bike_art_test.dart`) and the colour choice.
 
 ## Sharing and rankings (9 Dec 2026, v4.1; pending the owner's review)
 
@@ -507,9 +592,10 @@ leaderboard "bike models ranked, as of now".
   report, best-result what-if), reminders, care (bike care intervals,
   status, `careDefaults`, `commonCarePractice`), notices (which reminders
   become phone notifications), community (shared record, model ranking),
-  milestones, discoveries (+ quick amounts), bike_catalog (+ maker
+  milestones, discoveries (+ quick amounts), fuel_prices (city price
+  list), bike_catalog (+ maker
   gauge levels and the current range, `withCatalogModel`; each model's
-  care schedule; `BikeLook`, how a model is drawn)
+  care schedule; its `cc` and `EngineSize`, which picks its picture)
 - `lib/data/`: Drift database (`database.dart` + generated `.g.dart`),
   repository (+ `SettingKeys`), JSON backup codec, `cloud_account.dart`
   (interface, `NoCloud`), `firebase_account.dart`, `android_bridge.dart`,
@@ -518,20 +604,23 @@ leaderboard "bike models ranked, as of now".
   `firebase_community.dart` (Firestore records + rankings, Analytics)
 - `lib/app/app_state.dart`: `AppState` (ChangeNotifier: data, analysis,
   refuel outcomes, account sync) + `AppScope` (`of` rebuilds, `read` for
-  callbacks)
+  callbacks); `lib/app/version.dart`: `appVersion` (keep in step with
+  pubspec)
 - `lib/ui/`: first_run (welcome), tour_screen, sign_in_screen, bike_form,
   bike_picker_screen, home_screen, sharing_screen, rankings_screen,
   refuel_form_screen, celebration_screen (the reveal), missed_refuel_screen,
   history_screen, insights_screen, garage_screen, care_screen,
-  month_report_screen, service_form_screen, settings_screen, how_it_works,
-  charts, share_card, form_fields, format (plain words)
+  month_report_screen, service_form_screen, settings_screen,
+  feedback_screen, loading_screen, home_tiles, feed_strip (History's
+  bike that eats the fill), confetti (milestone blast), coach_marks
+  (pointers), charts, share_card, form_fields, format (plain words)
   - `lib/ui/theme/`: tokens (palette, radii, motion) and app_theme
     (`buildTheme`, `figureStyle`, `Brand`)
   - components (cluster panel, cards, pills, rows, lime button, count-up),
     instruments (accuracy meter, `AccuracyScale`, `MileageHeadline`, ring,
-    gauge picker, `CheckpointGauge`), bike_art (`BikeArt`: each model's
-    realistic side view from its `BikeLook`; `BikeBadge`, `bikePaints`,
-    `BrandMark`)
+    gauge picker, `CheckpointGauge`), bike_art (`BikeArt`: the owner's
+    picture for the bike's `EngineSize`, with a soft light behind it;
+    `BikeBadge`; `BrandMark`)
 - `android/.../MainActivity.kt`: channel `merabike/android`: Save as / Open,
   share sheet (optionally to one app), shortcut, widget update.
   `MileageWidget.kt` + `res/layout/mileage_widget.xml` +
@@ -550,13 +639,18 @@ leaderboard "bike models ranked, as of now".
   `verified` stays false until the owner checks a model), km/L fences
   from claimed mileage (`fenceSource`: 60% of the lowest claim to 115% of
   the highest claim or road test), the makers' gauge levels, each model's
-  maker care schedule with its source (where read), and its `look`
+  maker care schedule with its source (where read), and its engine size
+  `cc`
+- `assets/bikes/`: the owner's two bike pictures, `below150.webp` and
+  `from150.webp` (1050×700, transparent; see "The owner's bike
+  pictures")
+- `assets/fuel_prices.json`: regular petrol ₹/L for 14 cities, with the
+  day it was read (`asOf`) and its sources; refresh before a release
 - `assets/fonts/`: Barlow Semi Condensed 500/600/700 + `OFL.txt`
   (registered with `LicenseRegistry` in `main.dart`)
-- `tool/screenshots/screens_test.dart`: renders 37 screens with real fonts
+- `tool/screenshots/screens_test.dart`: renders 53 screens with real fonts
   to `build/screenshots/after/` (`--update-goldens`); not part of
-  `flutter test`. `tool/screenshots/bike_art_test.dart` renders every
-  bike's picture the same way.
+  `flutter test`. It waits for pictures to decode before each shot.
 - `test/support/`: fake_bridge, fake_cloud, fake_notifier, fake_community
   (also FakeUsageStats; `AppHarness(sharing: true)`), fixtures (the
   owner's five refuels), backup_fixture. `test/ui/harness.dart`: the app over an

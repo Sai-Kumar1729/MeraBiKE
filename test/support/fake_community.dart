@@ -16,6 +16,26 @@ class FakeCommunity implements CommunityService {
   /// What other riders shared, by model.
   List<ModelStats> stats = const [];
 
+  /// The rider's collected logs, as last sent; null once withdrawn.
+  Map<String, Object?>? logs;
+  int logShares = 0;
+
+  /// Feedback sent, oldest first.
+  final List<Map<String, Object?>> feedback = [];
+
+  @override
+  Future<void> shareLogs(Map<String, Object?> record) async {
+    logs = record;
+    logShares++;
+  }
+
+  @override
+  Future<void> withdrawLogs() async => logs = null;
+
+  @override
+  Future<void> sendFeedback(Map<String, Object?> feedback) async =>
+      this.feedback.add(feedback);
+
   @override
   Future<void> share(Map<String, Object?> record) async {
     shared = record;

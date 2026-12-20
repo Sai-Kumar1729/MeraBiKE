@@ -13,10 +13,15 @@ import 'theme/tokens.dart';
 /// Log a refuel, or edit one when [editing] is set. The everyday path is
 /// three taps: an amount, the gauge, Save. Checkpoints are recognised from
 /// the gauge reading; the odometer is asked for only then.
+///
+/// With [reading] (or when editing a reading) it is "Update odometer"
+/// (owner, v4.1.4): the odometer whenever the rider sees it, and the gauge
+/// if they like. No money, so no amount or price.
 class RefuelFormScreen extends StatefulWidget {
-  const RefuelFormScreen({super.key, this.editing});
+  const RefuelFormScreen({super.key, this.editing, this.reading = false});
 
   final RefuelEntry? editing;
+  final bool reading;
 
   @override
   State<RefuelFormScreen> createState() => _RefuelFormScreenState();
@@ -44,6 +49,9 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
   List<double> _recentPrices = const [];
 
   bool get _editing => widget.editing != null;
+
+  /// An odometer reading, not a fill.
+  bool get _reading => widget.reading || (widget.editing?.isReading ?? false);
 
   @override
   void initState() {
@@ -82,15 +90,14 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     final state = AppScope.read(context);
     if (widget.editing == null) _date = state.today;
     _recentPrices = [
-      ...{
-        for (final r in state.log.whereType<RefuelEntry>().toList().reversed)
-          r.pricePerLitre,
-      }.take(3),
+      ...{for (final r in state.log.fills.toList().reversed) r.pricePerLitre}
+          .take(3),
     ];
     if (_editing) return;
     _prefilledOdometer = state.lastOdometer;
-    _odometer.text = _prefilledOdometer?.toString() ?? '';
-    final price = state.lastPricePerLitre;
+    // A reading starts empty: the rider types what they see now.
+    _odometer.text = _reading ? '' : _prefilledOdometer?.toString() ?? '';
+    final price = state.startingPrice;
     if (price != null) _price.text = _plain(price);
     _grade = state.lastFuelGrade;
   }
@@ -127,6 +134,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
   /// means "not read".
   int? get _odometerToSave {
     final typed = parseWhole(_odometer.text);
+    if (_reading) return typed;
     if (!_editing && typed == _prefilledOdometer) return null;
     return typed;
   }
@@ -146,11 +154,15 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_editing ? 'Edit refuel' : 'Log refuel'),
+        title: Text(
+          _reading
+              ? (_editing ? 'Edit odometer reading' : 'Update odometer')
+              : (_editing ? 'Edit refuel' : 'Log refuel'),
+        ),
         actions: [
           if (_editing)
             IconButton(
-              tooltip: 'Delete refuel',
+              tooltip: _reading ? 'Delete reading' : 'Delete refuel',
               icon: const Icon(Icons.delete_outline_rounded),
               onPressed: _delete,
             ),
@@ -169,22 +181,30 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                   Space.xxl,
                 ),
                 children: [
-                  _Section(
-                    title: 'How much did you pay?',
-                    child: AmountField(
-                      controller: _amount,
-                      pricePerLitre: parseDecimal(_price.text),
-                      pumpLitres: _pump,
-                      quickAmounts: _editing
-                          ? AmountField.defaultQuickAmounts
-                          : state.quickPickAmounts,
-                      onChanged: () => setState(_priceFromPump),
+                  if (_reading) ...[
+                    _odometerCard(state, bike, theme),
+                    const SizedBox(height: Space.md),
+                  ] else
+                    _Section(
+                      title: 'How much did you pay?',
+                      child: AmountField(
+                        controller: _amount,
+                        pricePerLitre: parseDecimal(_price.text),
+                        pumpLitres: _pump,
+                        quickAmounts: _editing
+                            ? AmountField.defaultQuickAmounts
+                            : state.quickPickAmounts,
+                        onChanged: () => setState(_priceFromPump),
+                      ),
                     ),
-                  ),
                   const SizedBox(height: Space.md),
                   _Section(
-                    title: 'Fuel gauge before filling',
-                    subtitle: 'Read it with the bike upright.',
+                    title: _reading
+                        ? 'Fuel gauge now (if you like)'
+                        : 'Fuel gauge before filling',
+                    subtitle: _reading
+                        ? 'With it, this reading can give your mileage.'
+                        : 'Read it with the bike upright.',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -226,33 +246,7 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                     ),
                   ),
                   const SizedBox(height: Space.md),
-                  SurfaceCard(
-                    padding: const EdgeInsets.all(16),
-                    child: NumberField(
-                      controller: _odometer,
-                      focusNode: _odometerFocus,
-                      label: 'Odometer',
-                      unit: 'km',
-                      helper: _editing || _prefilledOdometer == null
-                          ? 'Add it whenever you can.'
-                          : 'Shows your last reading: change it to '
-                                "today's whenever you can.",
-                      onChanged: (_) => setState(() {}),
-                      style: figureStyle(
-                        24,
-                        weight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      validator: (text) {
-                        if (text == null || text.trim().isEmpty) return null;
-                        final value = parseWhole(text);
-                        if (value == null || value > bike.odometerMax) {
-                          return 'Up to ${bike.odometerDigits} digits';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
+                  if (!_reading) ...[_odometerCard(state, bike, theme)],
                   _Grow(
                     child: _measures && !_editing
                         ? Padding(
@@ -264,89 +258,95 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
                         : const SizedBox(width: double.infinity),
                   ),
                   const SizedBox(height: Space.md),
-                  SurfaceCard(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      leading: Icon(Icons.tune_rounded, color: brand.accent),
-                      // A first-time rider has no remembered price yet.
-                      initiallyExpanded: _price.text.isEmpty,
-                      maintainState: true,
-                      title: const Text('Price, fuel type and date'),
-                      subtitle: Text(
-                        '₹${_price.text.isEmpty ? '?' : _price.text}/L · '
-                        '${_pump == null ? '' : '${_plain(_pump!)} L · '}'
-                        '${_grade == null ? 'Fuel type not sure' : gradeLabel(_grade!)} · '
-                        '${_isToday(_date) ? 'Today' : date(context, _date)}',
-                      ),
-                      // Room above the first field's floating label.
-                      childrenPadding: const EdgeInsets.only(
-                        top: 8,
-                        bottom: 16,
-                      ),
-                      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PriceField(
-                          controller: _price,
-                          onChanged: () => setState(() {}),
+                  if (!_reading)
+                    SurfaceCard(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        leading: Icon(Icons.tune_rounded, color: brand.accent),
+                        // A first-time rider has no remembered price yet.
+                        initiallyExpanded: _price.text.isEmpty,
+                        maintainState: true,
+                        title: const Text('Price, fuel type and date'),
+                        subtitle: Text(
+                          '₹${_price.text.isEmpty ? '?' : _price.text}/L · '
+                          '${_pump == null ? '' : '${_plain(_pump!)} L · '}'
+                          '${_grade == null ? 'Fuel type not sure' : gradeLabel(_grade!)} · '
+                          '${_isToday(_date) ? 'Today' : date(context, _date)}',
                         ),
-                        if (_recentPrices.length > 1) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final p in _recentPrices)
-                                ActionChip(
-                                  label: Text('${rupees(p)}/L'),
-                                  onPressed: () =>
-                                      setState(() => _price.text = _plain(p)),
-                                ),
-                            ],
+                        // Room above the first field's floating label.
+                        childrenPadding: const EdgeInsets.only(
+                          top: 8,
+                          bottom: 16,
+                        ),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PriceField(
+                            controller: _price,
+                            onChanged: () => setState(() {}),
+                          ),
+                          if (_recentPrices.length > 1) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                for (final p in _recentPrices)
+                                  ActionChip(
+                                    label: Text('${rupees(p)}/L'),
+                                    onPressed: () =>
+                                        setState(() => _price.text = _plain(p)),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          // Idea E: the pump's exact litres, when the rider
+                          // has them. The price follows from them.
+                          NumberField(
+                            key: const ValueKey('pump-litres'),
+                            controller: _pumpLitres,
+                            label: 'Litres from the pump',
+                            unit: 'litres',
+                            decimal: true,
+                            helper:
+                                'If you noted it: the pump shows the exact '
+                                'litres, which sharpens your mileage.',
+                            onChanged: (_) => setState(_priceFromPump),
+                            validator: (text) {
+                              if ((text ?? '').trim().isEmpty) return null;
+                              final value = parseDecimal(text!);
+                              return value == null || value <= 0
+                                  ? 'Enter the litres the pump showed'
+                                  : null;
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          FuelGradeField(
+                            value: _grade,
+                            onChanged: (grade) =>
+                                setState(() => _grade = grade),
+                          ),
+                          const SizedBox(height: 16),
+                          DateField(
+                            label: 'Date',
+                            value: _date,
+                            text: date(context, _date),
+                            onTap: _pickDate,
                           ),
                         ],
-                        const SizedBox(height: 16),
-                        // Idea E: the pump's exact litres, when the rider
-                        // has them. The price follows from them.
-                        NumberField(
-                          key: const ValueKey('pump-litres'),
-                          controller: _pumpLitres,
-                          label: 'Litres from the pump',
-                          unit: 'litres',
-                          decimal: true,
-                          helper:
-                              'If you noted it: the pump shows the exact '
-                              'litres, which sharpens your mileage.',
-                          onChanged: (_) => setState(_priceFromPump),
-                          validator: (text) {
-                            if ((text ?? '').trim().isEmpty) return null;
-                            final value = parseDecimal(text!);
-                            return value == null || value <= 0
-                                ? 'Enter the litres the pump showed'
-                                : null;
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        FuelGradeField(
-                          value: _grade,
-                          onChanged: (grade) => setState(() => _grade = grade),
-                        ),
-                        const SizedBox(height: 16),
-                        DateField(
-                          label: 'Date',
-                          value: _date,
-                          text: date(context, _date),
-                          onTap: _pickDate,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
             _SaveBar(
-              label: _editing ? 'Save changes' : 'Save refuel',
+              label: _editing
+                  ? 'Save changes'
+                  : _reading
+                  ? 'Save reading'
+                  : 'Save refuel',
               busy: _saving,
               onPressed: _save,
             ),
@@ -391,8 +391,81 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     }
   }
 
+  /// Before the first measurement (or after a service), a refuel without
+  /// the odometer and gauge can't start one: say so once, plainly (owner,
+  /// v4.1.4: "even for my first entry it saved without odometer").
+  /// True to save anyway.
+  Future<bool> _saveWithoutStarting() async {
+    final missing = [
+      if (_odometerToSave == null) 'the odometer',
+      if (!(_bars != null || _full || _ranOut)) 'the gauge',
+    ].join(' and ');
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add the odometer and gauge?'),
+        content: Text(
+          'Your mileage is measured from one refuel with the odometer and '
+          'gauge to the next one. This refuel is missing $missing, so it '
+          "can't start a measurement.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Save without'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Add them'),
+          ),
+        ],
+      ),
+    );
+    return answer ?? false;
+  }
+
+  Widget _odometerCard(AppState state, Bike bike, ThemeData theme) =>
+      SurfaceCard(
+        padding: const EdgeInsets.all(16),
+        child: NumberField(
+          controller: _odometer,
+          focusNode: _odometerFocus,
+          label: 'Odometer',
+          unit: 'km',
+          // Owner, v4.1.4: say why it matters, plainly.
+          helper: _reading
+              ? (_prefilledOdometer == null || _editing
+                    ? 'What it shows now.'
+                    : 'What it shows now. Last time: '
+                          '${groupedInt(_prefilledOdometer!)} km.')
+              : _editing
+              ? 'Add it whenever you can.'
+              : _prefilledOdometer == null
+              ? 'Your mileage needs the odometer now and at a '
+                    'later refuel.'
+              : 'Shows your last reading: change it to '
+                    "today's. Your mileage needs it.",
+          onChanged: (_) => setState(() {}),
+          style: figureStyle(
+            24,
+            weight: FontWeight.w600,
+            color: theme.colorScheme.onSurface,
+          ),
+          validator: (text) {
+            if (text == null || text.trim().isEmpty) {
+              return _reading ? 'Enter the odometer' : null;
+            }
+            final value = parseWhole(text);
+            if (value == null || value > bike.odometerMax) {
+              return 'Up to ${bike.odometerDigits} digits';
+            }
+            return null;
+          },
+        ),
+      );
+
   Future<void> _save() async {
-    if ((parseDecimal(_price.text) ?? 0) <= 0) {
+    if (!_reading && (parseDecimal(_price.text) ?? 0) <= 0) {
       _snack(
         'Enter the petrol price per litre (under "Price, fuel type and date").',
       );
@@ -400,6 +473,15 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     }
     if (!_form.currentState!.validate()) return;
     final state = AppScope.read(context);
+    if (!_editing &&
+        !_reading &&
+        !_measures &&
+        state.analysis?.openChain == null &&
+        !await _saveWithoutStarting()) {
+      _odometerFocus.requestFocus();
+      return;
+    }
+    if (!mounted) return;
 
     final RefuelEntry entry;
     try {
@@ -407,14 +489,17 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
         id: widget.editing?.id ?? 'new',
         date: _date,
         odometer: _odometerToSave,
-        amount: parseDecimal(_amount.text)!,
-        pricePerLitre: parseDecimal(_price.text)!,
-        pumpLitres: _pump,
+        // A reading puts in no petrol: ₹0, and any price (it buys nothing).
+        amount: _reading ? 0 : parseDecimal(_amount.text)!,
+        pricePerLitre: _reading
+            ? (widget.editing?.pricePerLitre ?? state.lastPricePerLitre ?? 1)
+            : parseDecimal(_price.text)!,
+        pumpLitres: _reading ? null : _pump,
         gaugeBars: _full || _ranOut ? null : _bars,
         isFull: _full,
         ranOut: _ranOut,
         justDropped: _justDropped(state),
-        grade: _grade,
+        grade: _reading ? null : _grade,
         note: widget.editing?.note ?? '',
       );
     } on ArgumentError catch (e) {
@@ -434,7 +519,10 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
     if (_editing) {
       await state.updateEntry(entry);
       navigator.pop();
-      tell('Refuel updated', Icons.check_circle_rounded);
+      tell(
+        _reading ? 'Reading updated' : 'Refuel updated',
+        Icons.check_circle_rounded,
+      );
       return;
     }
     final outcome = await state.addRefuel(entry);
@@ -461,15 +549,20 @@ class _RefuelFormScreenState extends State<RefuelFormScreen> {
         tell('Saved. Measuring starts here!', Icons.flag_rounded);
       case RefuelSaved():
         navigator.pop();
-        tell('Refuel saved', Icons.check_circle_rounded);
+        tell(
+          _reading ? 'Odometer updated' : 'Refuel saved',
+          Icons.check_circle_rounded,
+        );
     }
   }
 
   Future<void> _delete() async {
     final go = await confirm(
       context,
-      title: 'Delete this refuel?',
-      message: 'Its fuel comes out of the measurement it was part of.',
+      title: _reading ? 'Delete this reading?' : 'Delete this refuel?',
+      message: _reading
+          ? 'It comes out of the measurement it was part of.'
+          : 'Its fuel comes out of the measurement it was part of.',
       action: 'Delete',
     );
     if (!go || !mounted) return;

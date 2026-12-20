@@ -5,6 +5,7 @@ import '../engine/engine.dart';
 import 'bike_art.dart';
 import 'care_screen.dart';
 import 'components.dart';
+import 'confetti.dart';
 import 'form_fields.dart';
 import 'format.dart';
 import 'instruments.dart';
@@ -175,13 +176,7 @@ class _BikeCard extends StatelessWidget {
                 ),
             ],
           ),
-          Center(
-            child: BikeArt(
-              width: 250,
-              look: state.bikeLook,
-              paint: Color(state.bikeColour),
-            ),
-          ),
+          Center(child: BikeArt(width: 250, size: state.engineSize)),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -308,9 +303,6 @@ class _DetailsSheetState extends State<_DetailsSheet> {
   final _nickname = TextEditingController();
   final _plate = TextEditingController();
   DateTime? _since;
-
-  /// The colour picked for the picture; null is the model's usual one.
-  int? _paint;
   bool _loaded = false;
 
   @override
@@ -322,7 +314,6 @@ class _DetailsSheetState extends State<_DetailsSheet> {
     _nickname.text = state.bikeNickname ?? '';
     _plate.text = state.bikeRegistration ?? '';
     _since = state.bikeOwnedSince;
-    _paint = state.bikePaint;
   }
 
   @override
@@ -335,15 +326,6 @@ class _DetailsSheetState extends State<_DetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final since = _since;
-    final state = AppScope.of(context);
-    final look = state.bikeLook;
-    final paintName = _paint == null
-        ? 'Its usual colour'
-        : bikePaints
-                  .where((p) => p.$2.toARGB32() == _paint)
-                  .map((p) => p.$1)
-                  .firstOrNull ??
-              'Your colour';
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         Space.screen,
@@ -396,54 +378,6 @@ class _DetailsSheetState extends State<_DetailsSheet> {
               if (picked != null) setState(() => _since = picked);
             },
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              BikeBadge(
-                look: look,
-                paint: Color(_paint ?? look.paint),
-                width: 96,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Colour',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    Text(
-                      paintName,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: Brand.of(context).muted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _Swatch(
-                colour: Color(look.paint),
-                name: 'Its usual colour',
-                usual: true,
-                selected: _paint == null,
-                onTap: () => setState(() => _paint = null),
-              ),
-              for (final (name, colour) in bikePaints)
-                _Swatch(
-                  colour: colour,
-                  name: name,
-                  selected: _paint == colour.toARGB32(),
-                  onTap: () => setState(() => _paint = colour.toARGB32()),
-                ),
-            ],
-          ),
           const SizedBox(height: 20),
           BrandButton(
             label: 'Save',
@@ -453,69 +387,11 @@ class _DetailsSheetState extends State<_DetailsSheet> {
                 nickname: _nickname.text,
                 registration: _plate.text,
                 ownedSince: _since,
-                paint: _paint,
               );
               navigator.pop();
             },
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// One colour to tap for the bike's picture.
-class _Swatch extends StatelessWidget {
-  const _Swatch({
-    required this.colour,
-    required this.name,
-    required this.selected,
-    required this.onTap,
-    this.usual = false,
-  });
-
-  final Color colour;
-  final String name;
-  final bool selected;
-  final VoidCallback onTap;
-
-  /// The model's own colour: marked so it reads as "as it comes".
-  final bool usual;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = ThemeData.estimateBrightnessForColor(colour) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
-    return Tooltip(
-      message: name,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: name,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 24,
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colour,
-              border: Border.all(
-                color: selected
-                    ? Theme.of(context).colorScheme.primary
-                    : Brand.of(context).muted.withValues(alpha: 0.35),
-                width: selected ? 3 : 1,
-              ),
-            ),
-            child: selected
-                ? Icon(Icons.check, size: 20, color: ink)
-                : usual
-                ? Icon(Icons.auto_awesome, size: 16, color: ink)
-                : null,
-          ),
-        ),
       ),
     );
   }
@@ -660,7 +536,7 @@ class _Lifetime extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final refuels = state.log.whereType<RefuelEntry>().toList();
+    final refuels = state.log.fills.toList();
     final spend = refuels.fold(0.0, (s, r) => s + r.amount);
     final fuel = refuels.fold(0.0, (s, r) => s + r.litres);
     final first = refuels.isEmpty
@@ -732,49 +608,61 @@ class _Badge extends StatelessWidget {
           '${milestoneTitle(milestone.kind)}: '
           '${done ? 'earned' : '${(milestone.progress * 100).round()}% of the way'}',
       excludeSemantics: true,
+      button: done,
       child: Tooltip(
         message: milestoneDetail(milestone.kind),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
-          decoration: BoxDecoration(
-            color: done ? brand.limeTint : brand.card,
-            borderRadius: BorderRadius.circular(Radii.card - 4),
-            border: Border.all(
-              color: done
-                  ? brand.accent.withValues(alpha: 0.3)
-                  : brand.hairline,
-            ),
-          ),
-          child: Column(
-            children: [
-              Icon(
-                milestoneIcon(milestone.kind),
-                size: 28,
+        child: GestureDetector(
+          // An earned badge replays its confetti blast (v4.1.4).
+          onTap: done
+              ? () async {
+                  await celebrate(context, milestone);
+                  if (context.mounted) {
+                    await AppScope.read(context).markMilestonesSeen();
+                  }
+                }
+              : null,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+            decoration: BoxDecoration(
+              color: done ? brand.limeTint : brand.card,
+              borderRadius: BorderRadius.circular(Radii.card - 4),
+              border: Border.all(
                 color: done
-                    ? brand.onLimeTint
-                    : brand.muted.withValues(alpha: 0.6),
+                    ? brand.accent.withValues(alpha: 0.3)
+                    : brand.hairline,
               ),
-              const SizedBox(height: 8),
-              Text(
-                milestoneTitle(milestone.kind),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: done ? brand.onLimeTint : brand.muted,
-                  fontWeight: FontWeight.w700,
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  milestoneIcon(milestone.kind),
+                  size: 28,
+                  color: done
+                      ? brand.onLimeTint
+                      : brand.muted.withValues(alpha: 0.6),
                 ),
-              ),
-              const SizedBox(height: 6),
-              if (done)
+                const SizedBox(height: 8),
                 Text(
-                  date(context, milestone.achievedOn!),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: brand.onLimeTint.withValues(alpha: 0.8),
+                  milestoneTitle(milestone.kind),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: done ? brand.onLimeTint : brand.muted,
+                    fontWeight: FontWeight.w700,
                   ),
-                )
-              else
-                ThinProgress(value: milestone.progress, height: 4),
-            ],
+                ),
+                const SizedBox(height: 6),
+                if (done)
+                  Text(
+                    date(context, milestone.achievedOn!),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: brand.onLimeTint.withValues(alpha: 0.8),
+                    ),
+                  )
+                else
+                  ThinProgress(value: milestone.progress, height: 4),
+              ],
+            ),
           ),
         ),
       ),

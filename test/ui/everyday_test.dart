@@ -92,6 +92,42 @@ void main() {
     expect(find.textContaining('better than last time'), findsNothing);
   });
 
+  testWidgets('a first refuel without the odometer asks once whether to add '
+      'it (owner, v4.1.4)', (tester) async {
+    final h = AppHarness();
+    await h.launchFresh(tester);
+    await h.setUpGlamour(tester);
+    await h.tap(tester, find.text('Log refuel').last);
+    await h.enter(tester, 'Amount paid', '200');
+    await h.enter(tester, 'Petrol price', '106');
+    expect(
+      find.text('Your mileage needs the odometer now and at a later refuel.'),
+      findsOneWidget,
+    );
+    await h.tap(tester, find.text('Save refuel'));
+    expect(find.text('Add the odometer and gauge?'), findsOneWidget);
+    expect(
+      find.textContaining('missing the odometer and the gauge'),
+      findsOneWidget,
+    );
+
+    // "Add them" goes back to the form, nothing saved.
+    await h.tap(tester, find.text('Add them'));
+    expect(h.state.log, isEmpty);
+    await h.tap(tester, gaugeReading('1 bar'));
+    await h.enter(tester, 'Odometer', '12000');
+    await h.tap(tester, find.text('Save refuel'));
+    expect(find.text('Add the odometer and gauge?'), findsNothing);
+    expect(h.state.analysis!.openChain, isNotNull);
+
+    // Once a measurement is running, plain refuels save without asking.
+    await h.tap(tester, find.text('Log refuel').last);
+    await h.enter(tester, 'Amount paid', '100');
+    await h.tap(tester, find.text('Save refuel'));
+    expect(find.text('Add the odometer and gauge?'), findsNothing);
+    expect(h.state.log, hasLength(2));
+  });
+
   testWidgets('the odometer is always there; with a gauge reading it '
       'completes the measurement', (tester) async {
     final h = AppHarness();
@@ -103,8 +139,8 @@ void main() {
     expect(find.text('Add odometer reading'), findsNothing);
     expect(
       find.text(
-        "Shows your last reading: change it to today's whenever you "
-        'can.',
+        "Shows your last reading: change it to today's. Your "
+        'mileage needs it.',
       ),
       findsOneWidget,
     );
@@ -225,9 +261,9 @@ void main() {
       find.text('Range 29.5–35.2 km/L · Accuracy: Very good'),
       findsOneWidget,
     );
-    // Money lives in Insights, not on Home (no repeats).
+    // Cost per km lives in Insights; Home has this month's spend (v4.1.4).
     expect(find.text('₹3.29–3.93'), findsNothing);
-    expect(find.text('This month'), findsNothing);
+    expect(find.text('This month'), findsOneWidget);
     expect(find.text('One measurement looks unusual'), findsNothing);
   });
 

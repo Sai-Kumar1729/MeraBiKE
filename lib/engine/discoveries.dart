@@ -60,7 +60,7 @@ List<Discovery> discoveries(
   LogAnalysis analysis,
   DateTime today,
 ) {
-  final refuels = log.whereType<RefuelEntry>().toList();
+  final refuels = log.fills.toList();
   final found = <Discovery>[];
 
   final results = analysis.chains.where((c) => c.countsTowardEstimate).toList();
@@ -151,7 +151,7 @@ List<int> quickAmounts(List<LogEntry> log) {
   final counts = <int, int>{};
   final recency = <int, int>{};
   var i = 0;
-  for (final r in log.whereType<RefuelEntry>()) {
+  for (final r in log.fills) {
     i++;
     final amount = r.amount;
     if (amount != amount.roundToDouble() || amount <= 0) continue;

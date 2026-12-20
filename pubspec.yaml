@@ -1,7 +1,7 @@
 name: mera_bike
 description: "Fuel mileage from partial refuels"
 publish_to: 'none'
-version: 4.1.3+8
+version: 4.1.5+10
 
 environment:
   sdk: ^3.14.0
@@ -31,6 +31,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/bikes.json
+    # The owner's two bike pictures (v4.1.5): below 150 cc and from 150 cc.
+    - assets/bikes/
+    - assets/fuel_prices.json
     - assets/fonts/OFL.txt
   # The brand face for figures and headings (SIL Open Font License, licence
   # registered in main.dart). Body text stays in Android's Roboto.

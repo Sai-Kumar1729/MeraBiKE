@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mera_bike/engine/engine.dart';
 
 import '../support/fake_cloud.dart';
+
+import 'package:mera_bike/ui/charts.dart';
+
 import 'harness.dart';
 
 void main() {
@@ -53,6 +56,46 @@ void main() {
       findsOneWidget,
     );
     expectPlainWords(tester, screen: 'Insights');
+  });
+
+  testWidgets('spend drills down: a month to its weeks, a week to its days '
+      '(owner, v4.1.4)', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
+    await h.tap(tester, find.text('Insights'));
+    final chart = find.byType(MonthColumns);
+    await tester.ensureVisible(chart);
+    expect(find.text('Tap a month to see its weeks.'), findsOneWidget);
+
+    // November is the only (so the last) column.
+    Future<void> tapColumn(int index, int of) async {
+      final box = tester.getRect(chart);
+      final slot = (box.width - 44) / of;
+      await tester.tapAt(
+        Offset(box.left + 44 + slot * (index + 0.5), box.center.dy),
+      );
+      await h.settle(tester);
+    }
+
+    await tapColumn(0, 1);
+    expect(find.text('All months'), findsOneWidget);
+    expect(find.text('Nov 2026'), findsOneWidget);
+    expect(find.text('Tap a week to see its days.'), findsOneWidget);
+
+    // The owner's refuels fall in a week; pick the busiest one.
+    final weeks = weeklySpend(h.state.log, 2026, 11);
+    final busiest = weeks.indexOf(
+      weeks.reduce((a, b) => b.fills > a.fills ? b : a),
+    );
+    await tapColumn(busiest, weeks.length);
+    expect(find.text('Each day of the week.'), findsOneWidget);
+    final week = weeks[busiest];
+    expect(find.text('${week.start.day}–${week.end.day} Nov'), findsOneWidget);
+
+    // Back up the path.
+    await h.tap(tester, find.text('All months'));
+    expect(find.text('Tap a month to see its weeks.'), findsOneWidget);
+    expectPlainWords(tester, screen: 'Insights drilled down');
   });
 
   testWidgets('Insights before any refuel: one calm empty state', (
@@ -133,11 +176,8 @@ void main() {
     expect(find.text('Not signed in'), findsOneWidget);
     expectPlainWords(tester, screen: 'Settings');
 
-    await h.tap(tester, find.text('How MeraBiKE works'));
-    expect(find.text('Log every refuel'), findsOneWidget);
-    expect(find.text('The odometer, whenever you can'), findsOneWidget);
-    expect(find.textContaining('÷'), findsNothing);
-    expectPlainWords(tester, screen: 'How it works');
+    // Removed in v4.1.4 (owner): the tour and the tips explain the app.
+    expect(find.text('How MeraBiKE works'), findsNothing);
   });
 
   testWidgets('changing the refuel habit in Settings', (tester) async {
@@ -243,5 +283,48 @@ void main() {
     await h.tap(tester, find.text('Replace'));
     expect(h.state.log, hasLength(5));
     expect(find.text('Backup imported'), findsOneWidget);
+  });
+
+  testWidgets('Settings: About you edits the name and city; feedback is sent '
+      'with the name, bike and version; the logs switch (v4.1.4)', (
+    tester,
+  ) async {
+    final h = AppHarness(sharing: true);
+    await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
+    await h.openSettings(tester);
+
+    await h.tap(tester, find.text('About you'));
+    await h.enter(tester, 'Your name', 'Sai');
+    await h.tap(tester, find.byType(DropdownButtonFormField<String>));
+    await h.tap(tester, find.text('Chennai').last);
+    await h.tap(tester, find.text('Save'));
+    expect(h.state.riderName, 'Sai');
+    expect(h.state.city, 'Chennai');
+    expect(find.text('Sai · Chennai'), findsOneWidget);
+
+    await h.tap(tester, find.text('Send feedback'));
+    await h.tap(tester, find.text('Send'));
+    expect(find.text('Write a few words'), findsOneWidget);
+    await h.enter(tester, 'Your feedback', 'Love the range idea');
+    await h.tap(tester, find.text('Send'));
+    expect(h.community.feedback.single['text'], 'Love the range idea');
+    expect(h.community.feedback.single['name'], 'Sai');
+    expect(h.community.feedback.single['model'], 'Hero Glamour');
+    expect(find.text('Thank you! Your feedback is on its way.'), findsOne);
+
+    await h.tap(tester, find.text('Sharing and privacy'));
+    await h.tap(tester, find.byKey(const Key('share-logs')));
+    expect(h.state.sharesLogs, isTrue);
+    await tester.runAsync(h.state.logsShared);
+    expect(h.community.logs!['city'], 'Chennai');
+    expect(h.community.logs!['refuels'], 5);
+  });
+
+  testWidgets('without a cloud there is no feedback box', (tester) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester);
+    await h.openSettings(tester);
+    expect(find.text('Send feedback'), findsNothing);
+    expect(find.text('About you'), findsOneWidget);
   });
 }

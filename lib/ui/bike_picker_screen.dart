@@ -100,7 +100,7 @@ class _BikePickerScreenState extends State<BikePickerScreen> {
                         horizontal: 20,
                         vertical: 4,
                       ),
-                      leading: BikeBadge(look: model.look, width: 84),
+                      leading: BikeBadge(size: model.engineSize, width: 84),
                       title: Text(model.model),
                       selected: model.model == widget.selected,
                       trailing: model.model == widget.selected

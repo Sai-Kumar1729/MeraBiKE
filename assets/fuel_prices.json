@@ -1,0 +1,20 @@
+{
+  "notice": "Regular petrol, ₹ per litre, by city, as published by the oil companies and reported by Asianet Newsable, HDFC Sky and CarDekho for 18-19 December 2026 (figures that agreed across sources only). Prices are revised daily at 6 AM; most days they don't change. The app uses a city's price only until the rider enters their own.",
+  "asOf": "2026-12-19",
+  "cities": [
+    {"city": "Bengaluru", "petrol": 111.68},
+    {"city": "Bhubaneswar", "petrol": 108.97},
+    {"city": "Chandigarh", "petrol": 101.54},
+    {"city": "Chennai", "petrol": 107.76},
+    {"city": "Delhi", "petrol": 102.12},
+    {"city": "Gurugram", "petrol": 102.97},
+    {"city": "Hyderabad", "petrol": 116.15},
+    {"city": "Jaipur", "petrol": 113.19},
+    {"city": "Kolkata", "petrol": 113.51},
+    {"city": "Lucknow", "petrol": 102.23},
+    {"city": "Mumbai", "petrol": 111.21},
+    {"city": "Noida", "petrol": 101.96},
+    {"city": "Patna", "petrol": 113.37},
+    {"city": "Thiruvananthapuram", "petrol": 115.49}
+  ]
+}

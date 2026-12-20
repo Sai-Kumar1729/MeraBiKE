@@ -394,3 +394,123 @@ everything".
   colours plus "Its usual colour" (setting `bikePaint`).
 - **Tests:** 216, all passing.
   `tool/screenshots/bike_art_test.dart` renders every bike for review.
+
+## v4.1.4: the owner's feedback on v4.1.3 (19 December 2026)
+
+Built from the owner's review of v4.1.3 and their answers to six
+questions.
+
+- **The odometer, at the start and at the end.**
+  - Log refuel says why it matters: "Your mileage needs the odometer now
+    and at a later refuel."
+  - A first refuel saved without the odometer and gauge asks once: "Add
+    them" or "Save without".
+  - The tour's second page says the same.
+- **An odometer reading at any time** (owner: "whatever the latest
+  odometer is"):
+  - "Update odometer": the reading, plus the gauge if the rider likes;
+  - it opens from Home's Odometer tile and from a tip ("Tip: add today's
+    odometer") once the last reading is 3 or more days old while
+    measuring;
+  - stored as a refuel of ₹0 (`RefuelEntry.isReading`), so no schema
+    change;
+  - with the gauge it can end a measurement: no fuel is added, so the
+    measuring rule is unchanged;
+  - it never counts as a refuel in counts, spend, prices or milestones
+    (`log.fills`).
+- **"How MeraBiKE works" is gone** from Settings (the tour covers it).
+- **Home fills the space below the main card** with four tiles:
+  - this month's spend (owner: OK to show money on Home);
+  - the petrol price, with a tap to enter your own;
+  - the odometer, with Update;
+  - the range left while measuring, else the last refuel.
+  The range left moved from the one line to its tile, so it shows in one
+  place only.
+- **Petrol price by city:** setup asks for the city.
+  - 14 cities' regular petrol prices, as published on 18–19 December 2026
+    (`assets/fuel_prices.json`).
+  - A city's price starts the first refuel until the rider pays their own.
+    Home's Petrol tile shows the city and the date the price was read.
+- **History:**
+  - "Log refuel" and "Log a service" at the top;
+  - the bike "eats" the latest fill: it rides in, gulps a drop, and
+    "+1.4 L" rises; it replays when tapped;
+  - the log scrolls in its own box;
+  - a chart of the last 8 refuels.
+  Home's floating Log refuel button is hidden on History (it has its own).
+- **Insights drills down:** tap a month for its weeks (1–7, 8–14, …), then
+  a week for its days. Crumbs lead back ("All months › Nov 2026 ›
+  8–14 Nov").
+- **Milestones get a confetti blast:**
+  - full screen, the badge on graphite, drawn in code (no package);
+  - from Home's "Celebrate", and by tapping an earned badge in Garage;
+  - with "Remove animations" the confetti simply shows, settled.
+- **A loading screen at every launch:**
+  - 1.5 s; a tap skips it;
+  - the rider's bike, a lime bar and one tip, "Did you know?";
+  - 13 tips about features riders may miss: the app-icon shortcut, the
+    widget, fixing a refuel, a missed refuel, updating the odometer, the
+    drill-down, the bike's colour (removed in v4.1.5), WhatsApp share,
+    refuelling as a bar drops, replaying a badge, paper reminders, dark
+    mode, your own price;
+  - one more tip, about sign-in, only when the cloud is set up.
+- **Setup asks the rider's name and city** ("About you"; also in
+  Settings).
+- **Pointers at Home's buttons after the tour:** Log refuel, the
+  odometer, Garage. Skip ends them. Riders who saw the tour before get
+  them once.
+- **Collecting riders' logs** (owner: "please grant permission to track
+  your logs for better improvements"):
+  - Setup asks once, in plain words: "Please allow MeraBiKE to collect
+    your logs". It lists what is collected (name, city, bike, refuels,
+    readings, mileage, app use) and what never is (phone number, number
+    plate, location). The rider chooses **Allow** or **Not now**.
+  - Allow sends the logs to Firestore `riderLogs/{uid}`, replaced on every
+    change. It also turns on usage stats.
+  - Settings → Sharing and privacy has the switch "Help improve MeraBiKE".
+    Turning it off deletes what was sent, as does "Delete what I've
+    shared".
+  - It works from APK installs, but only once the Firebase project is set
+    up and `google-services.json` is in the build. Until then the question
+    is hidden, like sign-in. New rules: `firebase/firestore.rules`.
+- **In-app feedback:** Settings → Send feedback, saved to Firestore
+  `feedback` with the rider's name, bike and the app version. Shown only
+  when the cloud is set up.
+- **Not done yet:** the new bike picture waits for the owner's image.
+  (Done in v4.1.5.)
+- **Tests:** 229, all passing. The screenshot tool renders 52 screens.
+
+## v4.1.5: the owner's bike pictures (19 December 2026)
+
+The owner sent two images: one for bikes below 150 cc, one for 150 cc and
+above. They replace the pictures drawn in code.
+
+- **Two real-looking pictures:**
+  - below 150 cc: a black commuter with red graphics;
+  - 150 cc and above: a black retro roadster with a cream tank panel.
+  - Both already had transparent backgrounds. They are trimmed to the
+    bike and scaled to the same height and ground line (1050×700 WebP,
+    about 135 KB each). Neither has a logo, badge or text.
+- **Which bike gets which:**
+  - Each listed model now has its engine size (`cc`) in `bikes.json`.
+  - Only the Honda Unicorn and SP 160 (162.71 cc) are 150 cc or more.
+  - The Pulsar 150 (149.5 cc) and FZ-S Fi (149 cc) get the commuter
+    picture.
+- **Unlisted bikes ask "Engine size"** in "Your bike" (Below 150 cc / 150
+  cc or more). The answer picks the picture and syncs with the bike's
+  data.
+- **The colour choice is gone** (Garage → bike details → Colour), with its
+  loading-screen tip: a photo can't be recoloured.
+- **On dark panels** a soft light sits behind the bike, so the black bikes
+  stand out.
+- **History's strip:** the bike parks further left and the litres float
+  up beside it, where the drop was.
+- The loading screen decodes both pictures while it shows, so Home's
+  appears at once.
+- **Tests:** 229, all passing (the drawn-look tests became engine-size
+  tests, and the colour test became a picture-choice test).
+  - The screenshot tool renders 53 screens; the new one is an unlisted
+    bike with "150 cc or more".
+  - It now waits for pictures to decode before each shot.
+  - Its "Send feedback" shot was showing Settings because the tap missed;
+    fixed.

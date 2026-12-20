@@ -19,7 +19,7 @@ class BikeModel {
     this.careFromManual = false,
     this.careSource,
     this.gaugeLevels,
-    this.look = BikeLook.plain,
+    this.cc,
   });
 
   factory BikeModel.fromJson(Map<String, Object?> json) => BikeModel(
@@ -33,7 +33,13 @@ class BikeModel {
     careFromManual: json['careFromManual'] == true,
     careSource: json['careSource'] as String?,
     gaugeLevels: _levels(json),
-    look: BikeLook.fromJson(json['look'], json['model']),
+    cc: switch (json['cc']) {
+      null => null,
+      final num cc => cc.toDouble(),
+      final other => throw FormatException(
+        'bikes.json: "cc" of ${json['model']} must be a number, got $other',
+      ),
+    },
   );
 
   final String model;
@@ -58,8 +64,12 @@ class BikeModel {
   /// bars (see [Bike.gaugeLevels]). Null when the manual doesn't say.
   final List<double>? gaugeLevels;
 
-  /// How the app draws this model (its own simple side view).
-  final BikeLook look;
+  /// Engine displacement from the maker's specs; picks the picture.
+  final double? cc;
+
+  /// The picture's size class: unknown counts as a commuter.
+  EngineSize get engineSize =>
+      cc == null ? EngineSize.below150 : EngineSize.ofCc(cc!);
 
   /// Whether a bike set up with [tankLitres] and [gaugeBars] still matches
   /// this model's gauge, so its [gaugeLevels] apply.
@@ -112,173 +122,13 @@ Bike withCatalogModel(Bike bike, Iterable<BikeModel> catalog) {
   return bike.withGaugeLevels(null);
 }
 
-/// The headlamp of a [BikeLook].
-enum LampStyle { visor, round, cowl, sharp, fairing }
+/// Which of the owner's two pictures shows a bike (v4.1.5): commuters
+/// below 150 cc, and bigger bikes from 150 cc.
+enum EngineSize {
+  below150,
+  from150;
 
-enum TankStyle { slim, shrouded, muscular }
-
-enum SeatStyle { single, stepped, split }
-
-enum TailStyle { classic, raised }
-
-enum WheelStyle { alloy, spoke }
-
-enum ExhaustStyle { long, short, underbelly }
-
-enum ShockStyle { twin, mono }
-
-/// How the app draws a bike model: our own simple side view, built from a
-/// few traits (no logos or badges). The defaults are a plain commuter.
-class BikeLook {
-  const BikeLook({
-    this.headlamp = LampStyle.visor,
-    this.tank = TankStyle.slim,
-    this.seat = SeatStyle.single,
-    this.tail = TailStyle.classic,
-    this.wheels = WheelStyle.alloy,
-    this.frontDisc = false,
-    this.exhaust = ExhaustStyle.long,
-    this.shock = ShockStyle.twin,
-    this.guard = false,
-    this.drl = false,
-    this.chrome = false,
-    this.rack = false,
-    this.paint = defaultPaint,
-  });
-
-  /// A deep red: the commuter colour seen most on Indian roads.
-  static const defaultPaint = 0xFFB3261E;
-
-  /// `{"headlamp": "cowl", "frontDisc": true}`: only what differs from a
-  /// plain commuter. Unknown traits or values are errors, so a typo in
-  /// bikes.json fails the tests.
-  factory BikeLook.fromJson(Object? json, Object? model) {
-    if (json == null) return plain;
-    if (json is! Map<String, Object?>) {
-      throw FormatException('bikes.json: "look" of $model must be an object');
-    }
-    T pick<T extends Enum>(String key, List<T> values, T fallback) {
-      final raw = json[key];
-      if (raw == null) return fallback;
-      for (final value in values) {
-        if (value.name == raw) return value;
-      }
-      throw FormatException('bikes.json: look "$key" of $model: $raw');
-    }
-
-    bool flag(String key) {
-      final raw = json[key] ?? false;
-      if (raw is! bool) {
-        throw FormatException('bikes.json: look "$key" of $model: $raw');
-      }
-      return raw;
-    }
-
-    const known = {
-      'headlamp', 'tank', 'seat', 'tail', 'wheels', 'frontDisc', //
-      'exhaust', 'shock', 'guard', 'drl', 'chrome', 'rack', 'paint',
-    };
-    for (final key in json.keys) {
-      if (!known.contains(key)) {
-        throw FormatException('bikes.json: unknown look "$key" of $model');
-      }
-    }
-    return BikeLook(
-      headlamp: pick('headlamp', LampStyle.values, LampStyle.visor),
-      tank: pick('tank', TankStyle.values, TankStyle.slim),
-      seat: pick('seat', SeatStyle.values, SeatStyle.single),
-      tail: pick('tail', TailStyle.values, TailStyle.classic),
-      wheels: pick('wheels', WheelStyle.values, WheelStyle.alloy),
-      frontDisc: flag('frontDisc'),
-      exhaust: pick('exhaust', ExhaustStyle.values, ExhaustStyle.long),
-      shock: pick('shock', ShockStyle.values, ShockStyle.twin),
-      guard: flag('guard'),
-      drl: flag('drl'),
-      chrome: flag('chrome'),
-      rack: flag('rack'),
-      paint: switch (json['paint']) {
-        null => defaultPaint,
-        final Object raw =>
-          parsePaint(raw) ??
-              (throw FormatException(
-                'bikes.json: look "paint" of $model: $raw',
-              )),
-      },
-    );
-  }
-
-  /// `#RRGGBB` as an opaque ARGB colour, or null when it isn't one.
-  static int? parsePaint(Object? raw) {
-    if (raw is! String || !RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(raw)) {
-      return null;
-    }
-    return 0xFF000000 | int.parse(raw.substring(1), radix: 16);
-  }
-
-  /// [paint] as `#RRGGBB`.
-  static String paintHex(int paint) =>
-      '#${(paint & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-
-  /// A plain commuter: for unlisted bikes and the welcome screen.
-  static const plain = BikeLook();
-
-  final LampStyle headlamp;
-  final TankStyle tank;
-  final SeatStyle seat;
-  final TailStyle tail;
-  final WheelStyle wheels;
-  final bool frontDisc;
-  final ExhaustStyle exhaust;
-  final ShockStyle shock;
-
-  /// A crash guard in front of the engine.
-  final bool guard;
-
-  /// A daytime running light by the headlamp.
-  final bool drl;
-
-  /// A chrome guard on the silencer.
-  final bool chrome;
-
-  /// A luggage carrier behind the seat.
-  final bool rack;
-
-  /// The body colour, ARGB: a colour the model is commonly sold in.
-  final int paint;
-
-  @override
-  bool operator ==(Object other) =>
-      other is BikeLook &&
-      other.headlamp == headlamp &&
-      other.tank == tank &&
-      other.seat == seat &&
-      other.tail == tail &&
-      other.wheels == wheels &&
-      other.frontDisc == frontDisc &&
-      other.exhaust == exhaust &&
-      other.shock == shock &&
-      other.guard == guard &&
-      other.drl == drl &&
-      other.chrome == chrome &&
-      other.rack == rack &&
-      other.paint == paint;
-
-  @override
-  int get hashCode => Object.hash(
-    headlamp,
-    tank,
-    seat,
-    tail,
-    wheels,
-    frontDisc,
-    exhaust,
-    shock,
-    guard,
-    drl,
-    chrome,
-    rack,
-    paint,
-  );
+  static EngineSize ofCc(double cc) => cc >= 150 ? from150 : below150;
 }
 
 /// Parses `{"models": [{...}, ...]}`. Throws [FormatException] if malformed.

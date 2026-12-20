@@ -4,9 +4,12 @@ import '../app/app_state.dart';
 import '../engine/engine.dart';
 import 'bike_art.dart';
 import 'components.dart';
+import 'confetti.dart';
 import 'format.dart';
+import 'home_tiles.dart';
 import 'instruments.dart';
 import 'month_report_screen.dart';
+import 'refuel_form_screen.dart';
 import 'share_card.dart';
 import 'sharing_screen.dart';
 import 'sign_in_screen.dart';
@@ -15,8 +18,9 @@ import 'theme/tokens.dart';
 
 /// The cluster: where the rider is (just started, measuring, or a result)
 /// on one graphite panel, then at most ONE line: the thing that matters
-/// most today (owner, Dec 2026: no repeats, no clutter). Money lives in
-/// Insights, the bike in Garage.
+/// most today (owner, Dec 2026: no repeats, no clutter), then four tiles
+/// (v4.1.4: this month's spend, the petrol price, the odometer, the range
+/// left). The bike lives in Garage.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -24,12 +28,18 @@ class HomeScreen extends StatelessWidget {
     required this.onOpenHistory,
     required this.onOpenGarage,
     required this.onOpenSettings,
+    required this.onOpenInsights,
+    this.odometerKey,
   });
 
   final VoidCallback onLogRefuel;
   final VoidCallback onOpenHistory;
   final VoidCallback onOpenGarage;
   final VoidCallback onOpenSettings;
+  final VoidCallback onOpenInsights;
+
+  /// For the pointer at the odometer tile (v4.1.4).
+  final Key? odometerKey;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +54,13 @@ class HomeScreen extends StatelessWidget {
     final care = state.careStatusList
         .where((s) => !s.needsFirstRecord && s.state != DueState.ok)
         .toList();
-    final kmLeft = open == null ? null : estimateKmLeft(analysis, state.bike!);
+    final reading = lastOdometerEntry(state.log);
+    // Measuring, and the odometer not read for 3+ days: the range left
+    // drifts (owner, v4.1.4: "a tip to add the latest odometer").
+    final staleOdometer =
+        open != null &&
+        reading != null &&
+        state.today.difference(reading.$2).inDays >= 3;
     final fresh = state.newMilestones.firstOrNull;
     final report = state.pendingReport;
     final discovery = state.discovery;
@@ -85,14 +101,18 @@ class HomeScreen extends StatelessWidget {
           title: 'Tip: fill to the top next time',
           subtitle: 'A full tank gives a sharper number. Only if it suits you.',
         ),
-      if (kmLeft != null)
+      if (staleOdometer)
         AttentionRow(
-          icon: Icons.route_rounded,
+          icon: Icons.speed_rounded,
           tone: Tone.positive,
-          title: 'Range left: about ${(kmLeft.kmLeft / 10).round() * 10} km',
-          subtitle:
-              'As of your last odometer reading. A rough guide, '
-              'not a reason to skip the pump.',
+          title: "Tip: add today's odometer",
+          subtitle: 'It keeps your range left right. No refuel needed.',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => const RefuelFormScreen(reading: true),
+            ),
+          ),
         ),
       if (discovery != null) _DiscoveryCard(discovery: discovery),
     ];
@@ -129,6 +149,14 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: Space.md),
           Entrance(delay: const Duration(milliseconds: 80), child: lines.first),
         ],
+        const SizedBox(height: Space.md),
+        Entrance(
+          delay: const Duration(milliseconds: 140),
+          child: HomeTiles(
+            onOpenInsights: onOpenInsights,
+            odometerKey: odometerKey,
+          ),
+        ),
       ],
     );
   }
@@ -193,11 +221,7 @@ class _Header extends StatelessWidget {
     // beside it.
     return Row(
       children: [
-        BikeBadge(
-          look: state.bikeLook,
-          paint: Color(state.bikeColour),
-          width: 92,
-        ),
+        BikeBadge(size: state.engineSize, width: 92),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -632,11 +656,18 @@ class _MilestoneLine extends StatelessWidget {
     tone: Tone.positive,
     title: 'Milestone: ${milestoneTitle(milestone.kind)}',
     subtitle: milestoneDetail(milestone.kind),
+    onTap: () => _open(context),
     trailing: TextButton(
-      onPressed: state.markMilestonesSeen,
-      child: const Text('Nice'),
+      onPressed: () => _open(context),
+      child: const Text('Celebrate'),
     ),
   );
+
+  /// The confetti blast (v4.1.4), then the milestone counts as seen.
+  Future<void> _open(BuildContext context) async {
+    await celebrate(context, milestone);
+    await state.markMilestonesSeen();
+  }
 }
 
 class _ReportLine extends StatelessWidget {

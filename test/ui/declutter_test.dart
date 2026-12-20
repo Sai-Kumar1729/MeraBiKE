@@ -16,20 +16,23 @@ void main() {
     await h.launchWithOwnerData(tester, today: DateTime(2026, 12, 3));
     expect(find.text('Your November 2026 report'), findsOneWidget);
     expect(find.text('One measurement looks unusual'), findsNothing);
-    expect(find.textContaining('Range left'), findsNothing);
 
     await h.tap(tester, find.text('Your November 2026 report'));
     await h.tap(tester, find.text('Got it'));
     expect(find.text('One measurement looks unusual'), findsOneWidget);
-    expect(find.textContaining('Range left'), findsNothing);
+    // The range left is a tile below the line, not a line (v4.1.4).
+    expect(find.byKey(const Key('tile-range')), findsOneWidget);
   });
 
-  testWidgets('money is not on Home; Insights shows spend once, by month', (
-    tester,
-  ) async {
+  testWidgets("Home shows this month's spend (owner, v4.1.4), not the cost "
+      'per km; Insights shows spend by month', (tester) async {
     final h = AppHarness();
     await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
-    expect(find.text('This month'), findsNothing);
+    final spend = find.byKey(const Key('tile-spend'));
+    expect(
+      find.descendant(of: spend, matching: find.text('This month')),
+      findsOneWidget,
+    );
     expect(find.text('Fuel cost'), findsNothing);
     expect(find.textContaining('per km'), findsNothing);
 
@@ -54,17 +57,14 @@ void main() {
       price: 106,
     );
     // The milestones come first, one line at a time.
-    while (find.text('Nice').evaluate().isNotEmpty) {
-      await h.tap(tester, find.text('Nice'));
-    }
+    await h.celebrateMilestones(tester);
     expect(find.text('Tip: fill to the top next time'), findsOneWidget);
-    expect(find.textContaining('Range left'), findsNothing);
     expectPlainWords(tester, screen: 'Home with a tip');
 
     // 6 more litres: Very good at 1 bar already, so no tip.
     await h.logRefuel(tester, amount: '636');
     expect(find.text('Tip: fill to the top next time'), findsNothing);
-    expect(find.textContaining('Range left'), findsOneWidget);
+    expect(find.text('Range left'), findsOneWidget);
   });
 
   testWidgets('litres from the pump: optional, saved, and the price follows', (
@@ -106,5 +106,35 @@ void main() {
     final saved = h.state.log.last as RefuelEntry;
     expect(saved.pumpLitres, isNull);
     expect(saved.litres, 2);
+  });
+
+  testWidgets('Home tiles: the price from the city until the rider types '
+      "theirs; the odometer opens a reading; a stale one gets a tip", (
+    tester,
+  ) async {
+    final h = AppHarness();
+    await h.launchWithOwnerData(tester, today: DateTime(2026, 11, 20));
+    expect(find.text('Range left'), findsOneWidget);
+    expect(find.text("Tip: add today's odometer"), findsNothing);
+
+    // The owner's last price.
+    final price = find.byKey(const Key('tile-price'));
+    expect(
+      find.descendant(of: price, matching: find.textContaining('Your price')),
+      findsOneWidget,
+    );
+    await h.tap(tester, price);
+    expectAllLabelled(tester, screen: 'Petrol price');
+    await h.enter(tester, 'Price per litre', '30');
+    await h.tap(tester, find.text('Save'));
+    expect(find.text('Enter a price between ₹50 and ₹200'), findsOneWidget);
+    await h.enter(tester, 'Price per litre', '107.5');
+    await h.tap(tester, find.text('Save'));
+    expect(h.state.lastPricePerLitre, 107.5);
+    expect(find.text('₹107.50/L'), findsOneWidget);
+
+    // The odometer tile opens "Update odometer".
+    await h.tap(tester, find.byKey(const Key('tile-odometer')));
+    expect(find.text('Update odometer'), findsOneWidget);
   });
 }

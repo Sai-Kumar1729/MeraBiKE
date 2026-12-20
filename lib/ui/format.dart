@@ -171,6 +171,9 @@ const _months = [
 ];
 
 /// "Nov 2026".
+/// "19 Dec".
+String dayMonth(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+
 String monthLabel(int year, int month) => '${_months[month - 1]} $year';
 
 String reminderTitle(ReminderKind kind) => switch (kind) {

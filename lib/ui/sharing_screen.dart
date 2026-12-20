@@ -90,7 +90,8 @@ class _SharingScreenState extends State<SharingScreen> {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
     final brand = Brand.of(context);
-    final sharedBefore = state.sharesResults || state.sharesUsage;
+    final sharedBefore =
+        state.sharesResults || state.sharesUsage || state.sharesLogs;
     return Scaffold(
       appBar: AppBar(title: const Text('Sharing and privacy')),
       body: Form(
@@ -146,6 +147,25 @@ class _SharingScreenState extends State<SharingScreen> {
                       ),
                     ),
                 ],
+              ),
+            ),
+            const SizedBox(height: Space.md),
+            SurfaceCard(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: SwitchListTile(
+                key: const Key('share-logs'),
+                secondary: const Icon(Icons.volunteer_activism_outlined),
+                title: const Text('Help improve MeraBiKE'),
+                subtitle: const Text(
+                  'Collects your logs: your name, city and bike, refuels, '
+                  'odometer readings and mileage. Never your phone number, '
+                  'number plate or location. Turning it off deletes them.',
+                ),
+                value: state.sharesLogs,
+                onChanged: (on) async {
+                  await state.saveLogsSharing(on);
+                  if (mounted) setState(() => _usage = on);
+                },
               ),
             ),
             const SizedBox(height: Space.md),

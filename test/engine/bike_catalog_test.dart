@@ -5,13 +5,25 @@ import 'package:mera_bike/engine/engine.dart';
 
 void main() {
   test('assets/bikes.json: the commuter list, all making valid bikes, each '
-      'with its own look and the source of its range', () {
+      'with its engine size and the source of its range', () {
     final models = parseBikeCatalog(
       File('assets/bikes.json').readAsStringSync(),
     );
     expect(models.length, greaterThanOrEqualTo(27));
-    // Each model is drawn differently (owner: each with its own picture).
-    expect({for (final m in models) m.look}, hasLength(models.length));
+    // Every model has its engine size: it picks one of the two pictures
+    // (v4.1.5). Only the 160s are 150 cc or more; the Pulsar 150 (149.5 cc)
+    // and FZ-S (149 cc) count as below.
+    for (final m in models) {
+      expect(m.cc, isNotNull, reason: m.model);
+      expect(m.cc, inInclusiveRange(90, 200), reason: m.model);
+    }
+    expect(
+      [
+        for (final m in models)
+          if (m.engineSize == EngineSize.from150) m.model,
+      ],
+      ['Honda Unicorn', 'Honda SP 160'],
+    );
     expect(
       {for (final m in models) m.maker},
       {'Hero', 'Honda', 'Bajaj', 'TVS', 'Yamaha'},
@@ -133,36 +145,29 @@ void main() {
     expect((kept.expectedKmplMin, kept.expectedKmplMax), (25, 90));
   });
 
-  test('looks: only what differs from a plain commuter, a #RRGGBB paint, '
-      'and typos are errors', () {
-    String catalogWith(String look) =>
+  test('engine size: from the cc, 150 and up is the bigger picture; '
+      'unknown counts as a commuter', () {
+    String catalogWith(String cc) =>
         '{"models": [{"model": "X", "tankLitres": 10, "gaugeBars": 4, '
-        '"expectedKmplMin": 40, "expectedKmplMax": 70, "verified": false, '
-        '"look": $look}]}';
-    expect(parseBikeCatalog(catalogWith('{}')).single.look, BikeLook.plain);
-    final look = parseBikeCatalog(
-      catalogWith('{"headlamp": "round", "rack": true, "paint": "#1f55b0"}'),
-    ).single.look;
-    expect(look.headlamp, LampStyle.round);
-    expect(look.rack, isTrue);
-    expect(look.tank, TankStyle.slim);
-    expect(look.paint, 0xFF1F55B0);
-    expect(BikeLook.paintHex(look.paint), '#1F55B0');
-    expect(look, isNot(BikeLook.plain));
-    for (final bad in [
-      '{"headlamp": "square"}',
-      '{"rack": "yes"}',
-      '{"colour": "#FFFFFF"}',
-      '{"paint": "red"}',
-      '{"paint": "#FFF"}',
-      '[]',
-    ]) {
-      expect(
-        () => parseBikeCatalog(catalogWith(bad)),
-        throwsFormatException,
-        reason: bad,
-      );
-    }
+        '"expectedKmplMin": 40, "expectedKmplMax": 70, "verified": false'
+        '$cc}]}';
+    expect(parseBikeCatalog(catalogWith('')).single.cc, isNull);
+    expect(
+      parseBikeCatalog(catalogWith('')).single.engineSize,
+      EngineSize.below150,
+    );
+    expect(
+      parseBikeCatalog(catalogWith(', "cc": 149.5')).single.engineSize,
+      EngineSize.below150,
+    );
+    expect(
+      parseBikeCatalog(catalogWith(', "cc": 150')).single.engineSize,
+      EngineSize.from150,
+    );
+    expect(
+      () => parseBikeCatalog(catalogWith(', "cc": "125"')),
+      throwsFormatException,
+    );
   });
 
   test('a malformed catalog throws FormatException', () {

@@ -7,19 +7,25 @@ import '../data/android_bridge.dart';
 import '../data/phone_notifier.dart';
 import 'first_run.dart';
 import 'format.dart';
+import 'coach_marks.dart';
 import 'garage_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'insights_screen.dart';
+import 'loading_screen.dart';
 import 'refuel_form_screen.dart';
 import 'settings_screen.dart';
 import 'theme/app_theme.dart';
+import 'theme/tokens.dart';
 import 'tour_screen.dart';
 
 class MeraBikeApp extends StatelessWidget {
-  const MeraBikeApp({super.key, required this.state});
+  const MeraBikeApp({super.key, required this.state, this.loading = true});
 
   final AppState state;
+
+  /// The 1.5 s loading screen with a tip (v4.1.4). Tests turn it off.
+  final bool loading;
 
   static final _light = buildTheme(Brightness.light);
   static final _dark = buildTheme(Brightness.dark);
@@ -35,19 +41,44 @@ class MeraBikeApp extends StatelessWidget {
         theme: _light,
         darkTheme: _dark,
         themeMode: state.themeMode,
-        home: const _Root(),
+        home: _Root(loading: loading),
       ),
     ),
   );
 }
 
-class _Root extends StatelessWidget {
-  const _Root();
+class _Root extends StatefulWidget {
+  const _Root({required this.loading});
+
+  final bool loading;
 
   @override
-  Widget build(BuildContext context) => AppScope.of(context).onboardingDone
-      ? const HomeShell()
-      : const FirstRunFlow();
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  late bool _loading = widget.loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    // Only the loading screen fades; setup gives way to Home at once, as
+    // before (two screens at the same time would share their snackbars).
+    return AnimatedSwitcher(
+      duration: Motion.of(context, Motion.enter),
+      child: _loading
+          ? LoadingScreen(
+              key: const ValueKey('loading'),
+              onDone: () => setState(() => _loading = false),
+            )
+          : KeyedSubtree(
+              key: const ValueKey('app'),
+              child: state.onboardingDone
+                  ? const HomeShell()
+                  : const FirstRunFlow(),
+            ),
+    );
+  }
 }
 
 /// Opens a screen with the app's standard transition.
@@ -65,9 +96,13 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const _historyTab = 1;
+  static const _insightsTab = 2;
   static const _garageTab = 3;
   int _tab = 0;
   AppState? _state;
+  final _fabKey = GlobalKey();
+  final _navKey = GlobalKey();
+  final _odometerKey = GlobalKey();
   (String, String, int?)? _widgetShown;
   List<ScheduledNotice>? _noticesScheduled;
 
@@ -82,17 +117,48 @@ class _HomeShellState extends State<HomeShell> {
         ..addListener(_updateNotices);
       _updateWidget();
       _updateNotices();
-      // A new rider, just past "Your bike": the short tour, once.
-      if (_state!.shouldOfferTour) {
-        Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => const TourScreen(),
-          ),
-        );
-      }
+      _welcome();
     });
+  }
+
+  /// A new rider, just past "Your bike": the short tour, once, then the
+  /// pointers at Home's buttons (v4.1.4; riders who had the tour before
+  /// see only the pointers, once).
+  Future<void> _welcome() async {
+    final state = _state!;
+    if (state.shouldOfferTour) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => const TourScreen(),
+        ),
+      );
+    }
+    if (!mounted || state.pointersSeen || _tab != 0) return;
+    await showCoachMarks(context, [
+      CoachStep(
+        target: _fabKey,
+        title: 'Log every refuel',
+        body:
+            'Tap here after each fill. Long-pressing the MeraBiKE icon on '
+            'your home screen works too.',
+      ),
+      CoachStep(
+        target: _odometerKey,
+        title: 'Odometer, any time',
+        body:
+            "No refuel today? Add the bike's reading here. It keeps your "
+            'range left right.',
+      ),
+      CoachStep(
+        target: _navKey,
+        part: const Rect.fromLTWH(0.75, 0, 0.25, 1),
+        title: 'Your Garage',
+        body: 'Bike care, papers and your milestones live here.',
+      ),
+    ]);
+    await state.markPointersSeen();
   }
 
   @override
@@ -186,7 +252,8 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final showFab = _tab != _garageTab;
+    // History has its own Log refuel button at the top (v4.1.4).
+    final showFab = _tab != _garageTab && _tab != _historyTab;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -197,9 +264,11 @@ class _HomeShellState extends State<HomeShell> {
               onLogRefuel: _logRefuel,
               onOpenHistory: () => setState(() => _tab = _historyTab),
               onOpenGarage: () => setState(() => _tab = _garageTab),
+              onOpenInsights: () => setState(() => _tab = _insightsTab),
+              odometerKey: _odometerKey,
               onOpenSettings: _openSettings,
             ),
-            const HistoryScreen(),
+            HistoryScreen(onLogRefuel: _logRefuel),
             const InsightsScreen(),
             GarageScreen(onOpenSettings: _openSettings),
           ],
@@ -207,6 +276,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       floatingActionButton: showFab
           ? FloatingActionButton.extended(
+              key: _fabKey,
               heroTag: 'log-refuel',
               onPressed: () {
                 HapticFeedback.lightImpact();
@@ -217,6 +287,7 @@ class _HomeShellState extends State<HomeShell> {
             )
           : null,
       bottomNavigationBar: NavigationBar(
+        key: _navKey,
         selectedIndex: _tab,
         onDestinationSelected: (tab) {
           HapticFeedback.selectionClick();

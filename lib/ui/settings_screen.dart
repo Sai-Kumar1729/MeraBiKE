@@ -5,9 +5,10 @@ import '../app/app_state.dart';
 import '../engine/engine.dart';
 import 'bike_form.dart';
 import 'components.dart';
+import 'feedback_screen.dart';
+import 'first_run.dart' show AboutYouScreen;
 import 'form_fields.dart';
 import 'format.dart';
-import 'how_it_works.dart';
 import 'sign_in_screen.dart';
 import 'theme/app_theme.dart';
 import 'sharing_screen.dart';
@@ -39,7 +40,31 @@ class SettingsScreen extends StatelessWidget {
           const _GroupTitle('Account'),
           SurfaceCard(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: _AccountTile(state: state),
+            child: Column(
+              children: [
+                _AccountTile(state: state),
+                ListTile(
+                  leading: const Icon(Icons.person_outline_rounded),
+                  title: const Text('About you'),
+                  subtitle: Text(
+                    [
+                      state.riderName ?? 'Your name',
+                      state.city ?? 'your city',
+                    ].join(' · '),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (context) => AboutYouScreen(
+                        submitLabel: 'Save',
+                        onDone: () => Navigator.pop(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const _GroupTitle('My bike'),
           SurfaceCard(
@@ -124,12 +149,6 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.help_outline_rounded),
-                  title: const Text('How MeraBiKE works'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => open(const HowItWorksScreen()),
-                ),
-                ListTile(
                   leading: const Icon(Icons.tune_rounded),
                   title: const Text('Advanced'),
                   subtitle: const Text(
@@ -157,6 +176,14 @@ class SettingsScreen extends StatelessWidget {
                       'this phone.',
                     ),
                   ),
+                if (state.sharingAvailable)
+                  ListTile(
+                    leading: const Icon(Icons.feedback_outlined),
+                    title: const Text('Send feedback'),
+                    subtitle: const Text('Tell us what to make better'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => open(const FeedbackScreen()),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.info_outline_rounded),
                   title: const Text('About and licences'),
@@ -174,13 +201,16 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  String _sharingSummary(AppState state) =>
-      switch ((state.sharesResults, state.sharesUsage)) {
-        (true, true) => 'Sharing your mileage and app usage',
-        (true, false) => 'Sharing your mileage for the rankings',
-        (false, true) => 'Sharing app usage stats',
-        (false, false) => 'No ads, no location. Nothing shared.',
-      };
+  String _sharingSummary(AppState state) => state.sharesLogs
+      ? (state.sharesResults
+            ? 'Helping improve the app, and sharing your mileage'
+            : 'Helping improve the app with your logs')
+      : switch ((state.sharesResults, state.sharesUsage)) {
+          (true, true) => 'Sharing your mileage and app usage',
+          (true, false) => 'Sharing your mileage for the rankings',
+          (false, true) => 'Sharing app usage stats',
+          (false, false) => 'No ads, no location. Nothing shared.',
+        };
 
   String _reminderSummary(ReminderSettings r) {
     final parts = [

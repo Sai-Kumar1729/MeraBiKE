@@ -31,7 +31,7 @@ class CostPerKm {
 /// The cost of riding one km at the last price paid, as an honest range.
 /// Null until there is an estimate.
 CostPerKm? costPerKm(List<LogEntry> log, OverallEstimate? current) {
-  final last = log.whereType<RefuelEntry>().lastOrNull;
+  final last = log.fills.lastOrNull;
   if (current == null || last == null) return null;
   final price = last.pricePerLitre;
   final bandHigh = current.band.high;
@@ -64,7 +64,7 @@ class MonthSpend {
 /// or not: money spent is money spent.
 List<MonthSpend> monthlySpend(List<LogEntry> log) {
   final byMonth = <int, MonthSpend>{};
-  for (final refuel in log.whereType<RefuelEntry>()) {
+  for (final refuel in log.fills) {
     final key = refuel.date.year * 12 + refuel.date.month - 1;
     final soFar = byMonth[key];
     byMonth[key] = MonthSpend(
@@ -84,7 +84,7 @@ double spendInLastDays(List<LogEntry> log, DateTime today, {int days = 30}) {
   final end = _day(today);
   final start = end.subtract(Duration(days: days - 1));
   var total = 0.0;
-  for (final refuel in log.whereType<RefuelEntry>()) {
+  for (final refuel in log.fills) {
     final day = _day(refuel.date);
     if (!day.isBefore(start) && !day.isAfter(end)) total += refuel.amount;
   }
@@ -175,7 +175,7 @@ double? averagePricePaid(List<LogEntry> log, DateTime today, {int days = 90}) {
   final start = end.subtract(Duration(days: days - 1));
   var rupees = 0.0;
   var litres = 0.0;
-  for (final refuel in log.whereType<RefuelEntry>()) {
+  for (final refuel in log.fills) {
     final day = _day(refuel.date);
     if (day.isBefore(start) || day.isAfter(end)) continue;
     rupees += refuel.amount;
@@ -302,3 +302,69 @@ MonthReport? monthReport(
 }
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Spend over a span of days, for drilling down from months (v4.1.4).
+class SpendBucket {
+  const SpendBucket({
+    required this.start,
+    required this.end,
+    required this.rupees,
+    required this.litres,
+    required this.fills,
+  });
+
+  /// First and last day, inclusive (midnight, local).
+  final DateTime start;
+  final DateTime end;
+  final double rupees;
+  final double litres;
+  final int fills;
+}
+
+SpendBucket _bucket(List<LogEntry> log, DateTime start, DateTime end) {
+  var rupees = 0.0;
+  var litres = 0.0;
+  var fills = 0;
+  for (final refuel in log.fills) {
+    final day = _day(refuel.date);
+    if (day.isBefore(start) || day.isAfter(end)) continue;
+    rupees += refuel.amount;
+    litres += refuel.litres;
+    fills++;
+  }
+  return SpendBucket(
+    start: start,
+    end: end,
+    rupees: rupees,
+    litres: litres,
+    fills: fills,
+  );
+}
+
+/// A month's spend in weeks a rider can name: days 1–7, 8–14, 15–21,
+/// 22–28, then 29 to the month's end (none in a 28-day February).
+List<SpendBucket> weeklySpend(List<LogEntry> log, int year, int month) {
+  final last = DateTime(year, month + 1, 0).day;
+  return [
+    for (var first = 1; first <= last; first += 7)
+      _bucket(
+        log,
+        DateTime(year, month, first),
+        DateTime(year, month, first + 6 > last ? last : first + 6),
+      ),
+  ];
+}
+
+/// One bucket per day from [start] to [end], inclusive.
+List<SpendBucket> dailySpend(List<LogEntry> log, DateTime start, DateTime end) {
+  final days = <SpendBucket>[];
+  // Stepped by date, not by adding hours: safe across clock changes.
+  for (
+    var day = _day(start);
+    !day.isAfter(_day(end));
+    day = DateTime(day.year, day.month, day.day + 1)
+  ) {
+    days.add(_bucket(log, day, day));
+  }
+  return days;
+}

@@ -30,9 +30,11 @@ abstract final class SettingKeys {
   static const bikeRegistration = 'bikeRegistration';
   static const bikeOwnedSince = 'bikeOwnedSince';
 
-  /// The colour the rider gave their bike's picture, `#RRGGBB`; unset means
-  /// its model's usual colour.
-  static const bikePaint = 'bikePaint';
+  /// An unlisted bike's engine size, 'below150' or 'from150'
+  /// (`EngineSize.name`, v4.1.5); unset counts as below 150 cc. Listed bikes
+  /// take theirs from the catalog. (The 'bikePaint' colour of v4.1.3 is no
+  /// longer read: the pictures are photos now.)
+  static const bikeEngine = 'bikeEngine';
 
   /// 'system', 'light' or 'dark'.
   static const themeMode = 'themeMode';
@@ -66,6 +68,16 @@ abstract final class SettingKeys {
 
   /// 'yes' once the rider answered the offer on Home (either way).
   static const sharingAsked = 'sharingAsked';
+
+  /// 'yes' or 'no' (v4.1.4): collect the rider's logs to improve the app,
+  /// asked once at setup. Unset until answered.
+  static const shareLogs = 'shareLogs';
+
+  /// The rider's city (v4.1.4), for a starting petrol price.
+  static const city = 'city';
+
+  /// 'yes' once the on-screen pointers were shown or skipped (v4.1.4).
+  static const pointersSeen = 'pointersSeen';
 }
 
 /// Everything stored, as engine types. Entry ids are database ids as strings.

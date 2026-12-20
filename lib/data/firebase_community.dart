@@ -56,6 +56,47 @@ class FirebaseCommunity implements CommunityService {
     }
   }
 
+  CollectionReference<Map<String, dynamic>> get _logs =>
+      _db.collection('riderLogs');
+
+  @override
+  Future<void> shareLogs(Map<String, Object?> record) async {
+    final uid = await _uid();
+    try {
+      await _logs.doc(uid).set({
+        ...record,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      throw CommunityException(_message(e));
+    }
+  }
+
+  @override
+  Future<void> withdrawLogs() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      await _logs.doc(user.uid).delete();
+    } on FirebaseException catch (e) {
+      throw CommunityException(_message(e));
+    }
+  }
+
+  @override
+  Future<void> sendFeedback(Map<String, Object?> feedback) async {
+    final uid = await _uid();
+    try {
+      await _db.collection('feedback').add({
+        ...feedback,
+        'uid': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      throw CommunityException(_message(e));
+    }
+  }
+
   @override
   Future<void> withdraw() async {
     final user = _auth.currentUser;

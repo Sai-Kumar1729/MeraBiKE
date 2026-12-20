@@ -18,6 +18,15 @@ abstract interface class CommunityService {
 
   /// Riders who rank, and their averages, for each of [models].
   Future<List<ModelStats>> modelStats(List<String> models);
+
+  /// Replaces this rider's collected logs (v4.1.4, with their yes).
+  Future<void> shareLogs(Map<String, Object?> record);
+
+  /// Deletes this rider's collected logs, if any.
+  Future<void> withdrawLogs();
+
+  /// Sends one piece of feedback from Settings.
+  Future<void> sendFeedback(Map<String, Object?> feedback);
 }
 
 /// App usage stats: which screens riders open and where they stop. Nothing
@@ -60,6 +69,15 @@ class NoCommunity implements CommunityService {
 
   @override
   Future<List<ModelStats>> modelStats(List<String> models) async => const [];
+
+  @override
+  Future<void> shareLogs(Map<String, Object?> record) async {}
+
+  @override
+  Future<void> withdrawLogs() async {}
+
+  @override
+  Future<void> sendFeedback(Map<String, Object?> feedback) async {}
 }
 
 class NoUsageStats implements UsageStats {

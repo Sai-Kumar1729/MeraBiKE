@@ -37,6 +37,9 @@ class _BikeFormState extends State<BikeForm> {
   String? _choice;
   int _bars = 5;
   AnchorLevel _level = const AnchorLevel.bars(1);
+
+  /// An unlisted bike's engine size (v4.1.5): it picks the picture.
+  EngineSize _engine = EngineSize.below150;
   bool _saving = false;
   bool _loaded = false;
 
@@ -49,7 +52,10 @@ class _BikeFormState extends State<BikeForm> {
     final bike = state.bike;
     if (bike == null) return;
     _choice = state.bikeModel?.model ?? _other;
-    if (_choice == _other) _name.text = bike.model;
+    if (_choice == _other) {
+      _name.text = bike.model;
+      _engine = state.engineSize;
+    }
     _bars = bike.gaugeBars;
     _tank.text = _plain(bike.tankLitres);
     _level = state.checkpointLevel;
@@ -133,13 +139,13 @@ class _BikeFormState extends State<BikeForm> {
               child: AnimatedSwitcher(
                 duration: Motion.of(context, Motion.state),
                 child: BikeBadge(
-                  key: ValueKey(_choice),
-                  look:
+                  key: ValueKey((_choice, _engine)),
+                  size:
                       state.catalog
                           .where((m) => m.model == _choice)
                           .firstOrNull
-                          ?.look ??
-                      BikeLook.plain,
+                          ?.engineSize ??
+                      _engine,
                   width: 220,
                 ),
               ),
@@ -157,6 +163,21 @@ class _BikeFormState extends State<BikeForm> {
               validator: (value) => (value ?? '').trim().isEmpty
                   ? 'Type your bike\'s name'
                   : null,
+            ),
+            question('Engine size'),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (size, label) in const [
+                  (EngineSize.below150, 'Below 150 cc'),
+                  (EngineSize.from150, '150 cc or more'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _engine == size,
+                    onSelected: (_) => setState(() => _engine = size),
+                  ),
+              ],
             ),
           ],
           question('How many bars does your fuel gauge show when full?'),
@@ -254,6 +275,8 @@ class _BikeFormState extends State<BikeForm> {
             odometerDigits: digits,
           );
     setState(() => _saving = true);
+    // Listed bikes take their engine size from the list.
+    await state.saveEngineSize(model == null ? _engine : null);
     await widget.onSubmit(bike, _level);
     if (mounted) setState(() => _saving = false);
   }

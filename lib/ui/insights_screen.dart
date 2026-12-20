@@ -232,53 +232,139 @@ class _Figure extends StatelessWidget {
   }
 }
 
-class _MonthsCard extends StatelessWidget {
+/// Spend by month; tap a month for its weeks, a week for its days
+/// (owner, v4.1.4: "drillable down to days from months to week to days").
+class _MonthsCard extends StatefulWidget {
   const _MonthsCard({required this.state});
 
   final AppState state;
 
   @override
+  State<_MonthsCard> createState() => _MonthsCardState();
+}
+
+class _MonthsCardState extends State<_MonthsCard> {
+  /// The month drilled into, then the week.
+  DateTime? _month;
+  SpendBucket? _week;
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final theme = Theme.of(context);
-    final byKey = {for (final m in state.spendByMonth) (m.year, m.month): m};
-    final today = state.today;
-    final months = [
-      for (var back = 5; back >= 0; back--)
-        DateTime(today.year, today.month - back),
-    ];
-    // Start the chart at the first month with a refuel, at most 6 back.
-    final first = months.indexWhere((d) => byKey[(d.year, d.month)] != null);
-    final shown = first < 0 ? months.sublist(5) : months.sublist(first);
-    final listed = state.spendByMonth.take(6).toList();
+    final muted = Brand.of(context).muted;
+    final month = _month;
+    final week = _week;
+
+    final List<(String, double)> columns;
+    final List<(String, SpendBucket)> rows;
+    final String hint;
+    void Function(int)? onTap;
+    if (month != null && week != null) {
+      final days = dailySpend(state.log, week.start, week.end);
+      columns = [for (final d in days) ('${d.start.day}', d.rupees)];
+      rows = [
+        for (final d in days.reversed)
+          if (d.fills > 0) (date(context, d.start), d),
+      ];
+      hint = 'Each day of the week.';
+    } else if (month != null) {
+      final weeks = weeklySpend(state.log, month.year, month.month);
+      columns = [for (final w in weeks) (_span(w), w.rupees)];
+      rows = [
+        for (final w in weeks.reversed)
+          if (w.fills > 0) (_span(w, withMonth: true), w),
+      ];
+      hint = 'Tap a week to see its days.';
+      onTap = (i) => setState(() => _week = weeks[i]);
+    } else {
+      final byKey = {for (final m in state.spendByMonth) (m.year, m.month): m};
+      final today = state.today;
+      final months = [
+        for (var back = 5; back >= 0; back--)
+          DateTime(today.year, today.month - back),
+      ];
+      // Start the chart at the first month with a refuel, at most 6 back.
+      final first = months.indexWhere((d) => byKey[(d.year, d.month)] != null);
+      final shown = first < 0 ? months.sublist(5) : months.sublist(first);
+      columns = [
+        for (final d in shown)
+          (_shortMonth(d.month), byKey[(d.year, d.month)]?.rupees ?? 0.0),
+      ];
+      rows = [
+        for (final m in state.spendByMonth.take(6))
+          (
+            monthLabel(m.year, m.month),
+            SpendBucket(
+              start: DateTime(m.year, m.month),
+              end: DateTime(m.year, m.month + 1, 0),
+              rupees: m.rupees,
+              litres: m.litres,
+              fills: m.fills,
+            ),
+          ),
+      ];
+      hint = 'Tap a month to see its weeks.';
+      onTap = (i) => setState(() => _month = shown[i]);
+    }
+
     return _Card(
       note: 'Every refuel counts here, measured or not.',
       children: [
+        if (month != null)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _Crumb(
+                label: 'All months',
+                onTap: () => setState(() {
+                  _month = null;
+                  _week = null;
+                }),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+              _Crumb(
+                label: monthLabel(month.year, month.month),
+                onTap: week == null ? null : () => setState(() => _week = null),
+              ),
+              if (week != null) ...[
+                Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+                _Crumb(label: _span(week, withMonth: true)),
+              ],
+            ],
+          ),
+        Text(hint, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+        const SizedBox(height: 8),
         MonthColumns(
-          months: [
-            for (final d in shown)
-              (_shortMonth(d.month), byKey[(d.year, d.month)]?.rupees ?? 0.0),
-          ],
+          // A fresh chart (and selection) per level.
+          key: ValueKey((month, week?.start)),
+          months: columns,
+          onTap: onTap,
+          description: week != null
+              ? 'Fuel spend by day'
+              : month != null
+              ? 'Fuel spend by week'
+              : 'Fuel spend by month',
+          hint: hint,
         ),
         const SizedBox(height: 8),
-        for (final month in listed)
+        if (rows.isEmpty)
+          Text(
+            'No refuels here.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          ),
+        for (final (label, bucket) in rows)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    monthLabel(month.year, month.month),
-                    style: theme.textTheme.bodyMedium,
-                  ),
+                Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+                Text(
+                  '${bucket.fills} refuel${bucket.fills == 1 ? '' : 's'} · ',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
                 Text(
-                  '${month.fills} refuel${month.fills == 1 ? '' : 's'} · ',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Brand.of(context).muted,
-                  ),
-                ),
-                Text(
-                  rupees(month.rupees),
+                  rupees(bucket.rupees),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -290,6 +376,34 @@ class _MonthsCard extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "8–14" (or "8–14 Dec"): a week within its month.
+String _span(SpendBucket week, {bool withMonth = false}) {
+  final days = week.start.day == week.end.day
+      ? '${week.start.day}'
+      : '${week.start.day}–${week.end.day}';
+  return withMonth ? '$days ${_shortMonth(week.start.month)}' : days;
+}
+
+/// One step of the drill-down path: tap to go back up to it.
+class _Crumb extends StatelessWidget {
+  const _Crumb({required this.label, this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => onTap == null
+      ? Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        )
+      : TextButton(onPressed: onTap, child: Text(label));
 }
 
 String _shortMonth(int month) => const [

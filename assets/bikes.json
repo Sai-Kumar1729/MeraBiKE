@@ -1,13 +1,12 @@
 {
   "schemaVersion": 2,
-  "notice": "Tank sizes were checked against the makers' figures (Dec 2026). gaugeBars = bars on a digital gauge; for a needle gauge, its marked divisions (counted as 4 quarters). gaugeSource says where a bar count came from, and says so when it is a guess (riders confirm their own count at setup). gaugeLevels = litres in the tank when the gauge drops to 0, 1, ... bars (one per bar, rising), only where the maker's manual gives them; the app uses them while the rider keeps the listed tank size and bar count, else bars count as evenly spaced. expectedKmplMin/Max = a wide fence for catching logging mistakes, not a mileage claim: 60% of the lowest claimed (ARAI) mileage to 115% of the highest claim or published road test, with sources in fenceSource; it follows this file for every rider of the model, and once a rider's own mileage is Very good, theirs replaces it. verified is true only once the owner has checked a model. care = the maker's periodic maintenance schedule for the bike-care reminders (km and/or days; days follow the maker's service interval where the schedule gives km only), left out where the maker's schedule wasn't read. careSource says where it came from; careFromManual is true only when the maker's own document was read. look = how the app draws the bike (our own simple side view, no logos): only what differs from a plain commuter (headlamp visor, tank slim, seat single, tail classic, wheels alloy, frontDisc false, exhaust long, shock twin, guard false, drl false, chrome false, rack false; seat can also be stepped) and paint, the body colour drawn: one the model is commonly sold in (riders can pick their own in Garage).",
+  "notice": "Tank sizes were checked against the makers' figures (Dec 2026). gaugeBars = bars on a digital gauge; for a needle gauge, its marked divisions (counted as 4 quarters). gaugeSource says where a bar count came from, and says so when it is a guess (riders confirm their own count at setup). gaugeLevels = litres in the tank when the gauge drops to 0, 1, ... bars (one per bar, rising), only where the maker's manual gives them; the app uses them while the rider keeps the listed tank size and bar count, else bars count as evenly spaced. expectedKmplMin/Max = a wide fence for catching logging mistakes, not a mileage claim: 60% of the lowest claimed (ARAI) mileage to 115% of the highest claim or published road test, with sources in fenceSource; it follows this file for every rider of the model, and once a rider's own mileage is Very good, theirs replaces it. verified is true only once the owner has checked a model. care = the maker's periodic maintenance schedule for the bike-care reminders (km and/or days; days follow the maker's service interval where the schedule gives km only), left out where the maker's schedule wasn't read. careSource says where it came from; careFromManual is true only when the maker's own document was read. look = how the app draws the bike (our own simple side view, no logos): only what differs from a plain commuter (headlamp visor, tank slim, seat single, tail classic, wheels alloy, frontDisc false, exhaust long, shock twin, guard false, drl false, chrome false, rack false; seat can also be stepped) and paint, the body colour drawn: one the model is commonly sold in (riders can pick their own in Garage). cc: engine displacement from the makers' published specs; it picks the bike's picture (below 150 cc, or 150 cc and above).",
   "models": [
     {
-      "model": "Hero Splendor Plus", "tankLitres": 9.8, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
+      "model": "Hero Splendor Plus", "tankLitres": 9.8, "gaugeBars": 4, "cc": 97.2, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L on E20 (Autocar India, ZigWheels; the older 80.6 is a pre-E20 figure); owners report about 61. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero MotoCorp maintenance schedule for the Splendor+ (heromotocorp.com), read Dec 2026. Paid service every 3,000 km or 90 days; oil every 6,000 km; drive chain cleaned, lubed and adjusted every 2,000 km; air filter replaced every 15,000 km (sooner in dust).",
       "careFromManual": true,
-      "look": {"guard": true, "paint": "#1E2124"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -17,12 +16,11 @@
       }
     },
     {
-      "model": "Hero Splendor Plus Xtec", "tankLitres": 9.8, "gaugeBars": 7, "expectedKmplMin": 43, "expectedKmplMax": 84, "verified": false,
+      "model": "Hero Splendor Plus Xtec", "tankLitres": 9.8, "gaugeBars": 7, "cc": 97.2, "expectedKmplMin": 43, "expectedKmplMax": 84, "verified": false,
       "gaugeSource": "Hero Splendor+ Xtec 2.0 owner's manual (May 2024, heromotocorp.com), read Dec 2026: a digital segment gauge, the same design as the Glamour's and the Super Splendor Xtec's (7 segments); all segments shown = 9.8 L.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 73 km/L for the Xtec 2.0 (Hero MotoCorp's mileage page); owners report about 62 (BikeWale). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero Splendor+ Xtec 2.0 owner's manual (May 2024, heromotocorp.com), read Dec 2026. Paid service every 6,000 km or 180 days; oil replaced every 6,000 km; drive chain cleaned, lubed and adjusted every 2,000 km; air filter replaced every 18,000 km (sooner in dust).",
       "careFromManual": true,
-      "look": {"guard": true, "drl": true, "paint": "#5F666C"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -32,12 +30,11 @@
       }
     },
     {
-      "model": "Hero Super Splendor Xtec", "tankLitres": 12.0, "gaugeBars": 7, "expectedKmplMin": 40, "expectedKmplMax": 83, "verified": false,
+      "model": "Hero Super Splendor Xtec", "tankLitres": 12.0, "gaugeBars": 7, "cc": 124.7, "expectedKmplMin": 40, "expectedKmplMax": 83, "verified": false,
       "gaugeSource": "Hero Super Splendor Xtec owner's manual (heromotocorp.com), read Dec 2026: 7 digital segments in the manual's picture. Its text says all segments mean 9.8 L, but the same manual gives the tank as 12 L.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 68 km/L (most listings), 72 for the Xtec 2.0 (BikeWale); Drivespark's 75 is left out as an outlier; owners report about 60. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero Super Splendor Xtec owner's manual (ADGA edition, heromotocorp.com), read Dec 2026. Paid service every 6,000 km or 180 days; oil replaced every 6,000 km; drive chain cleaned, lubed and adjusted every 2,000 km; air filter replaced every 18,000 km (sooner in dust).",
       "careFromManual": true,
-      "look": {"headlamp": "cowl", "tank": "shrouded", "frontDisc": true, "drl": true, "paint": "#A11B22"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -47,11 +44,10 @@
       }
     },
     {
-      "model": "Hero HF Deluxe", "tankLitres": 9.6, "gaugeBars": 4, "expectedKmplMin": 39, "expectedKmplMax": 81, "verified": false,
+      "model": "Hero HF Deluxe", "tankLitres": 9.6, "gaugeBars": 4, "cc": 97.2, "expectedKmplMin": 39, "expectedKmplMax": 81, "verified": false,
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (Hero MotoCorp's own blog); BikeWale lists 65. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero MotoCorp maintenance schedule for the HF Deluxe (heromotocorp.com), read Dec 2026. Same intervals as the Splendor+.",
       "careFromManual": true,
-      "look": {"wheels": "spoke", "guard": true, "paint": "#1F55B0"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -61,12 +57,11 @@
       }
     },
     {
-      "model": "Hero HF 100", "tankLitres": 9.1, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 83, "verified": false,
+      "model": "Hero HF 100", "tankLitres": 9.1, "gaugeBars": 4, "cc": 97.2, "expectedKmplMin": 42, "expectedKmplMax": 83, "verified": false,
       "gaugeSource": "Hero HF 100 owner's manual (Aug 2024, heromotocorp.com), read Dec 2026: a needle gauge with a red band, no bars; counted as 4 quarters like the other needle gauges here.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (most listings), 72 (Autocar India); a 91Wheels 83 is left out as an outlier; Hero says 55-65 in real use. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero HF 100 owner's manual (Aug 2024, heromotocorp.com), read Dec 2026. Paid service every 6,000 km or 180 days; oil replaced every 6,000 km; drive chain cleaned, lubed and adjusted every 2,000 km; air filter replaced every 18,000 km (sooner in dust).",
       "careFromManual": true,
-      "look": {"wheels": "spoke", "paint": "#B71C1C"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -76,18 +71,16 @@
       }
     },
     {
-      "model": "Hero Passion Plus", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 82, "verified": false,
+      "model": "Hero Passion Plus", "tankLitres": 11.0, "gaugeBars": 4, "cc": 97.2, "expectedKmplMin": 42, "expectedKmplMax": 82, "verified": false,
       "gaugeSource": "Not from the maker: the owner's manual wasn't found online. 4 is a guess; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (BikeDekho, Autocar India, ZigWheels), 71 (Shriram Finance); owners report about 60. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "cowl", "tank": "shrouded", "paint": "#6B7178"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (BikeDekho, Autocar India, ZigWheels), 71 (Shriram Finance); owners report about 60. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Hero Glamour", "tankLitres": 10.0, "gaugeBars": 7, "expectedKmplMin": 39, "expectedKmplMax": 75, "verified": false,
+      "model": "Hero Glamour", "tankLitres": 10.0, "gaugeBars": 7, "cc": 124.7, "expectedKmplMin": 39, "expectedKmplMax": 75, "verified": false,
       "gaugeSource": "The owner's own Glamour (Dec 2026), matching the picture in the Hero Glamour owner's manual (heromotocorp.com, read Dec 2026): 7 digital segments; all shown = 10 L.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (Hero MotoCorp's Glamour mileage page); owners report about 50-60 (BikeWale, Team-BHP). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero MotoCorp maintenance schedule for the Glamour (heromotocorp.com), read Dec 2026. Oil every 6,000 km (top up every 3,000 km); drive chain every 2,000 km; air filter every 15,000 km; brakes checked at every 3,000 km / 90-day service.",
       "careFromManual": true,
-      "look": {"headlamp": "cowl", "tank": "shrouded", "seat": "stepped", "frontDisc": true, "paint": "#9E1B1F"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 2000 },
@@ -97,18 +90,16 @@
       }
     },
     {
-      "model": "Hero Glamour X 125", "tankLitres": 10.0, "gaugeBars": 7, "expectedKmplMin": 39, "expectedKmplMax": 75, "verified": false,
+      "model": "Hero Glamour X 125", "tankLitres": 10.0, "gaugeBars": 7, "cc": 124.7, "expectedKmplMin": 39, "expectedKmplMax": 75, "verified": false,
       "gaugeSource": "Not from the maker: the owner's manual wasn't found online. 7 is a guess from Hero's other digital gauges; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (BikeWale, Autocar India). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "sharp", "tank": "shrouded", "seat": "stepped", "frontDisc": true, "drl": true, "paint": "#8E959C"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (BikeWale, Autocar India). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Hero Xtreme 125R", "tankLitres": 10.0, "gaugeBars": 7, "expectedKmplMin": 39, "expectedKmplMax": 77, "verified": false,
+      "model": "Hero Xtreme 125R", "tankLitres": 10.0, "gaugeBars": 7, "cc": 124.7, "expectedKmplMin": 39, "expectedKmplMax": 77, "verified": false,
       "gaugeSource": "Hero Xtreme 125R owner's manual (Feb 2024, heromotocorp.com), read Dec 2026: 7 digital segments in the manual's picture; all shown = 10 L.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 66 km/L (Hero MotoCorp's mileage page); Autocar India's road test got 53.3 in the city and 66.75 on the highway. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Hero Xtreme 125R owner's manual (Feb 2024, heromotocorp.com), read Dec 2026. Paid service every 3,000 km or 90 days; oil replaced every 6,000 km (topped up every 3,000 km); drive chain cleaned, lubed and adjusted every 1,000 km; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "sharp", "tank": "muscular", "seat": "split", "tail": "raised", "frontDisc": true, "exhaust": "short", "shock": "mono", "paint": "#1E4FC2"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 1000 },
@@ -118,29 +109,25 @@
       }
     },
     {
-      "model": "Honda Shine 100", "tankLitres": 9.0, "gaugeBars": 4, "expectedKmplMin": 33, "expectedKmplMax": 89, "verified": false,
+      "model": "Honda Shine 100", "tankLitres": 9.0, "gaugeBars": 4, "cc": 98.98, "expectedKmplMin": 33, "expectedKmplMax": 89, "verified": false,
       "gaugeSource": "Not from the maker: Honda's owner's manuals couldn't be downloaded. A needle gauge, counted as 4 quarters; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (most listings), 55 (Shriram Finance); Autocar India's road test of the same engine (Shine 100 DX) got 77 combined. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "cowl", "chrome": true, "paint": "#1E2124"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (most listings), 55 (Shriram Finance); Autocar India's road test of the same engine (Shine 100 DX) got 77 combined. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Honda Shine 100 DX", "tankLitres": 10.0, "gaugeBars": 6, "expectedKmplMin": 39, "expectedKmplMax": 89, "verified": false,
+      "model": "Honda Shine 100 DX", "tankLitres": 10.0, "gaugeBars": 6, "cc": 98.98, "expectedKmplMin": 39, "expectedKmplMax": 89, "verified": false,
       "gaugeSource": "Not from the maker: Honda's owner's manuals couldn't be downloaded. A digital gauge; 6 is a guess (like the SP 125's); riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (Bajaj Finserv, Autocar India); Autocar India's road test got 77 combined. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"tank": "shrouded", "paint": "#24539E"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 65 km/L (Bajaj Finserv, Autocar India); Autocar India's road test got 77 combined. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Honda Livo", "tankLitres": 9.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
+      "model": "Honda Livo", "tankLitres": 9.0, "gaugeBars": 4, "cc": 109.51, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
       "gaugeSource": "Not from the maker: Honda's owner's manuals couldn't be downloaded. 4 is a guess; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (91Wheels); Bajaj Finserv reports 50-65 in real use. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "cowl", "tank": "shrouded", "chrome": true, "paint": "#5B4A3E"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (91Wheels); Bajaj Finserv reports 50-65 in real use. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Honda Shine 125", "tankLitres": 10.5, "gaugeBars": 4, "expectedKmplMin": 32, "expectedKmplMax": 64, "verified": false,
+      "model": "Honda Shine 125", "tankLitres": 10.5, "gaugeBars": 4, "cc": 123.94, "expectedKmplMin": 32, "expectedKmplMax": 64, "verified": false,
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 54.96 km/L (Autocar India); owners report about 50-55. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "NOT from Honda's own manual (it could not be downloaded): published summaries of Honda's schedule, Dec 2026. Service every 6,000 km or 6 months; chain lube about every 1,000 km; air filter replacement figures disagree (12,000 to 18,000 km), the shorter one is used.",
       "careFromManual": false,
-      "look": {"headlamp": "cowl", "tank": "shrouded", "frontDisc": true, "chrome": true, "paint": "#A31F24"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 1000 },
@@ -150,11 +137,10 @@
       }
     },
     {
-      "model": "Honda SP 125", "tankLitres": 11.2, "gaugeBars": 6, "expectedKmplMin": 36, "expectedKmplMax": 75, "verified": false,
+      "model": "Honda SP 125", "tankLitres": 11.2, "gaugeBars": 6, "cc": 123.94, "expectedKmplMin": 36, "expectedKmplMax": 75, "verified": false,
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 61.51 km/L (Autocar India); 91Wheels and BikeWale list 65. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "NOT from Honda's own manual (it could not be downloaded): published summaries of Honda's schedule, Dec 2026. Service every 6,000 km or 6 months; chain lube about every 1,000 km; air filter replacement figures disagree (12,000 to 18,000 km), the shorter one is used.",
       "careFromManual": false,
-      "look": {"headlamp": "sharp", "tank": "shrouded", "frontDisc": true, "drl": true, "paint": "#1D4E9E"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 1000 },
@@ -164,23 +150,20 @@
       }
     },
     {
-      "model": "Honda Unicorn", "tankLitres": 13.0, "gaugeBars": 6, "expectedKmplMin": 30, "expectedKmplMax": 69, "verified": false,
+      "model": "Honda Unicorn", "tankLitres": 13.0, "gaugeBars": 6, "cc": 162.71, "expectedKmplMin": 30, "expectedKmplMax": 69, "verified": false,
       "gaugeSource": "Not from the maker: Honda's owner's manuals couldn't be downloaded. A digital gauge; 6 is a guess; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: 60 km/L official (Autocar India), about 50 elsewhere; owners report 45-50. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "round", "tank": "muscular", "frontDisc": true, "shock": "mono", "chrome": true, "paint": "#4F555B"}
+      "fenceSource": "Claimed mileage, read Dec 2026: 60 km/L official (Autocar India), about 50 elsewhere; owners report 45-50. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Honda SP 160", "tankLitres": 12.0, "gaugeBars": 6, "expectedKmplMin": 30, "expectedKmplMax": 58, "verified": false,
+      "model": "Honda SP 160", "tankLitres": 12.0, "gaugeBars": 6, "cc": 162.71, "expectedKmplMin": 30, "expectedKmplMax": 58, "verified": false,
       "gaugeSource": "Not from the maker: Honda's owner's manuals couldn't be downloaded. A digital gauge; 6 is a guess; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 50 km/L (Shriram Finance); Autocar India estimates 45-50 in real use. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "sharp", "tank": "muscular", "tail": "raised", "frontDisc": true, "exhaust": "short", "shock": "mono", "drl": true, "paint": "#B0202A"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 50 km/L (Shriram Finance); Autocar India estimates 45-50 in real use. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Bajaj Platina 100", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 87, "verified": false,
+      "model": "Bajaj Platina 100", "tankLitres": 11.0, "gaugeBars": 4, "cc": 102, "expectedKmplMin": 42, "expectedKmplMax": 87, "verified": false,
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI about 70 km/L (Autocar India, ZigWheels); 91Wheels lists 75 for the base model. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Bajaj Platina 100 owner's manual (2026, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); drive chain cleaned, lubed and adjusted at every service; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "round", "drl": true, "paint": "#7A1A1F"},
       "care": {
         "engineOil": { "km": 10000, "days": 240 },
         "chainLube": { "km": 5000, "days": 120 },
@@ -190,18 +173,16 @@
       }
     },
     {
-      "model": "Bajaj Platina 110", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
+      "model": "Bajaj Platina 110", "tankLitres": 11.0, "gaugeBars": 4, "cc": 115.45, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
       "gaugeSource": "Not from the maker: the owner's manual wasn't found online for the current model; 4, as for the Platina 100. Riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (91Wheels, ZigWheels); owners report about 69 (ZigWheels). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "round", "frontDisc": true, "drl": true, "paint": "#222529"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (91Wheels, ZigWheels); owners report about 69 (ZigWheels). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     },
     {
-      "model": "Bajaj CT 110X", "tankLitres": 11.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
+      "model": "Bajaj CT 110X", "tankLitres": 11.0, "gaugeBars": 4, "cc": 115.45, "expectedKmplMin": 42, "expectedKmplMax": 81, "verified": false,
       "gaugeSource": "Bajaj CT 110X owner's manual (BS VI, bajajauto.com), read Dec 2026: a needle fuel level indicator, counted as 4 quarters; 2.3 L reserve.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 70 km/L (91Wheels, Autocar India). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Bajaj CT 110X owner's manual (BS VI, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); drive chain cleaned, lubed and adjusted at every service; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "round", "wheels": "spoke", "guard": true, "rack": true, "paint": "#4E5D36"},
       "care": {
         "engineOil": { "km": 10000, "days": 240 },
         "chainLube": { "km": 5000, "days": 120 },
@@ -211,12 +192,11 @@
       }
     },
     {
-      "model": "Bajaj Pulsar 125", "tankLitres": 15.0, "gaugeBars": 7, "expectedKmplMin": 30, "expectedKmplMax": 66, "verified": false,
+      "model": "Bajaj Pulsar 125", "tankLitres": 15.0, "gaugeBars": 7, "cc": 124.4, "expectedKmplMin": 30, "expectedKmplMax": 66, "verified": false,
       "gaugeSource": "Bajaj Pulsar 125 owner's manual (2026, bajajauto.com), read Dec 2026: a bar-type fuel gauge; its small picture shows about 7 bars (not certain). Tank 15 L.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 50 km/L (91Wheels, Team-BHP), 51.46 (ZigWheels, Bajaj Finserv), 57 (ZigWheels); owners report about 50. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Bajaj Pulsar 125 owner's manual (2026, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); drive chain cleaned, lubed and adjusted at every service; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "fairing", "tank": "muscular", "tail": "raised", "frontDisc": true, "exhaust": "short", "paint": "#1D1F23"},
       "care": {
         "engineOil": { "km": 10000, "days": 240 },
         "chainLube": { "km": 5000, "days": 120 },
@@ -226,12 +206,11 @@
       }
     },
     {
-      "model": "Bajaj Pulsar N125", "tankLitres": 9.5, "gaugeBars": 6, "expectedKmplMin": 34, "expectedKmplMax": 69, "verified": false,
+      "model": "Bajaj Pulsar N125", "tankLitres": 9.5, "gaugeBars": 6, "cc": 124.58, "expectedKmplMin": 34, "expectedKmplMax": 69, "verified": false,
       "gaugeSource": "Bajaj Pulsar N125 owner's manual (rev. July 2025, bajajauto.com), read Dec 2026: 6 LCD bars in the manual's drawing; the low-fuel icon blinks at 1 bar or less. Tank 9.5 L, no reserve.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 60 km/L (91Wheels, Bajaj Finserv), 58 in an older listing; owners report about 56. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Bajaj Pulsar N125 owner's manual (rev. July 2025, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); the manual asks riders to clean and lube the sealed drive chain every 500 km; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "sharp", "tank": "muscular", "seat": "split", "tail": "raised", "frontDisc": true, "exhaust": "underbelly", "shock": "mono", "drl": true, "paint": "#5B2C83"},
       "care": {
         "engineOil": { "km": 10000, "days": 240 },
         "chainLube": { "km": 500 },
@@ -241,12 +220,11 @@
       }
     },
     {
-      "model": "Bajaj Pulsar 150", "tankLitres": 15.0, "gaugeBars": 6, "expectedKmplMin": 28, "expectedKmplMax": 55, "verified": false,
+      "model": "Bajaj Pulsar 150", "tankLitres": 15.0, "gaugeBars": 6, "cc": 149.5, "expectedKmplMin": 28, "expectedKmplMax": 55, "verified": false,
       "gaugeSource": "Bajaj Pulsar 150 owner's manual (rev. July 2025, bajajauto.com), read Dec 2026: an LCD bar gauge whose bars can't be counted from its picture, and the 2026 model has a new display. 6 is a guess; riders set their own count. Tank 15 L, no reserve.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 47.5 km/L (Team-BHP, BikeDekho); a 91Wheels 65 is left out as an error; owners report about 47.5 (Autocar India). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "Bajaj Pulsar 150 owner's manual (rev. July 2025, bajajauto.com), read Dec 2026. Paid service every 5,000 km or 120 days; oil replaced every 10,000 km (topped up every 5,000 km); drive chain cleaned, lubed and adjusted at every service; air filter replaced every 15,000 km.",
       "careFromManual": true,
-      "look": {"headlamp": "fairing", "tank": "muscular", "seat": "split", "tail": "raised", "frontDisc": true, "exhaust": "short", "paint": "#C62828"},
       "care": {
         "engineOil": { "km": 10000, "days": 240 },
         "chainLube": { "km": 5000, "days": 120 },
@@ -256,12 +234,11 @@
       }
     },
     {
-      "model": "TVS Sport", "tankLitres": 10.0, "gaugeBars": 4, "expectedKmplMin": 42, "expectedKmplMax": 92, "verified": false,
+      "model": "TVS Sport", "tankLitres": 10.0, "gaugeBars": 4, "cc": 109.7, "expectedKmplMin": 42, "expectedKmplMax": 92, "verified": false,
       "gaugeSource": "TVS Sport user manual (2026, tvsmotor.com), read Dec 2026: a needle gauge with a red band, counted as 4 quarters; 2 L reserve.",
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 80 km/L (Autocar India, BikeWale, Bajaj Finserv), 70 (ZigWheels); owners report about 70. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "TVS Sport user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 3,000 km or 3 months (oil checked and topped up, drive chain cleaned, lubed and adjusted); oil replaced every 6,000 km or 6 months; air filter every 12,000 km; tyre pressure weekly.",
       "careFromManual": true,
-      "look": {"paint": "#2B6CB0"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 3000, "days": 90 },
@@ -272,13 +249,12 @@
       }
     },
     {
-      "model": "TVS Star City Plus", "tankLitres": 10.0, "gaugeBars": 6, "expectedKmplMin": 40, "expectedKmplMax": 96, "verified": false,
+      "model": "TVS Star City Plus", "tankLitres": 10.0, "gaugeBars": 6, "cc": 109.7, "expectedKmplMin": 40, "expectedKmplMax": 96, "verified": false,
       "gaugeSource": "TVS StaR City+ user manual (2026, tvsmotor.com), read Dec 2026: six bars; all six above about 7.5 L, four at about 5.5 L, one at the reserve (about 2.5 L), blinking at about 1.5 L. gaugeLevels = litres when it drops to 0…5 bars: 2.5, 5.5 and 7.5 are the manual's; 3.5 and 4.5 are spaced evenly between them; this gauge's last bar blinks rather than going out, so 0 bars uses half the first bar's level (1.25).",
       "gaugeLevels": [1.25, 2.5, 3.5, 4.5, 5.5, 7.5],
       "fenceSource": "Claimed mileage, read Dec 2026: Sources disagree: 67 km/L (BikeWale, Bajaj Finserv) and 83.09 (91Wheels, base model). Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "TVS StaR City+ user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 3,000 km or 3 months (oil checked, chain cleaned, lubed and adjusted, brakes and battery checked); oil replaced every 6,000 km or 6 months; air filter every 12,000 km; tyre pressure weekly.",
       "careFromManual": true,
-      "look": {"headlamp": "cowl", "tank": "shrouded", "rack": true, "paint": "#1F5FAF"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 3000, "days": 90 },
@@ -289,13 +265,12 @@
       }
     },
     {
-      "model": "TVS Radeon", "tankLitres": 10.0, "gaugeBars": 5, "expectedKmplMin": 41, "expectedKmplMax": 85, "verified": false,
+      "model": "TVS Radeon", "tankLitres": 10.0, "gaugeBars": 5, "cc": 109.7, "expectedKmplMin": 41, "expectedKmplMax": 85, "verified": false,
       "gaugeSource": "TVS Radeon digital speedometer version user manual (2026, tvsmotor.com), read Dec 2026: five bars; all five above about 8 L, three at about 5 L, one at the reserve (about 3 L), none at about 1.9 L. The analog version has a needle. gaugeLevels = litres when it drops to 0…4 bars: 1.9, 3, 5 and 8 are the manual's; 4 is halfway between 3 and 5.",
       "gaugeLevels": [1.9, 3, 4, 5, 8],
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 68.6 km/L (ZigWheels); 91Wheels lists 73.68. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "TVS Radeon user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 6,000 km or 6 months (oil replaced, chain cleaned, lubed and adjusted, brakes and battery checked); air filter every 12,000 km; tyre pressure weekly. The manual also asks riders to lube the chain often and after rain or a wash.",
       "careFromManual": true,
-      "look": {"headlamp": "round", "drl": true, "guard": true, "paint": "#E3E6E9"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 6000, "days": 180 },
@@ -306,13 +281,12 @@
       }
     },
     {
-      "model": "TVS Raider 125", "tankLitres": 10.0, "gaugeBars": 5, "expectedKmplMin": 34, "expectedKmplMax": 78, "verified": false,
+      "model": "TVS Raider 125", "tankLitres": 10.0, "gaugeBars": 5, "cc": 124.8, "expectedKmplMin": 34, "expectedKmplMax": 78, "verified": false,
       "gaugeSource": "TVS Raider 125 user manual (2026, tvsmotor.com), read Dec 2026: five bars; all five above about 8.5 L, three at about 5.5 L, one at the reserve (about 2.2 L), none at about 1.2 L. gaugeLevels = litres when it drops to 0…4 bars: 1.2, 2.2, 5.5 and 8.5 are the manual's; 3.85 is halfway between 2.2 and 5.5.",
       "gaugeLevels": [1.2, 2.2, 3.85, 5.5, 8.5],
       "fenceSource": "Claimed mileage, read Dec 2026: ARAI 56.7 km/L (Bajaj Finserv), 67 (ZigWheels); Autocar India's road test got 57.14 in the city and 61.98 on the highway. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
       "careSource": "TVS Raider 125 user manual (2026, tvsmotor.com), read Dec 2026. After the free services: every 6,000 km or 6 months (oil replaced, brakes and battery checked); air filter every 12,000 km; the manual asks riders to clean and lube the drive chain as often as every 500 km; tyre pressure weekly.",
       "careFromManual": true,
-      "look": {"headlamp": "sharp", "tank": "muscular", "seat": "split", "tail": "raised", "frontDisc": true, "exhaust": "short", "shock": "mono", "drl": true, "paint": "#F2B705"},
       "care": {
         "engineOil": { "km": 6000, "days": 180 },
         "chainLube": { "km": 500 },
@@ -323,10 +297,9 @@
       }
     },
     {
-      "model": "Yamaha FZ-S Fi", "tankLitres": 13.0, "gaugeBars": 6, "expectedKmplMin": 29, "expectedKmplMax": 69, "verified": false,
+      "model": "Yamaha FZ-S Fi", "tankLitres": 13.0, "gaugeBars": 6, "cc": 149, "expectedKmplMin": 29, "expectedKmplMax": 69, "verified": false,
       "gaugeSource": "Not from the maker: the owner's manual wasn't found online. A digital segment gauge; 6 is a guess; riders set their own count.",
-      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 49.31 km/L (older FZ-S Fi), 60 official for the Version 4.0 (Autocar India); Autocar India's road test got 47.5 in the city and 49.9 on the highway. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim).",
-      "look": {"headlamp": "sharp", "tank": "muscular", "tail": "raised", "frontDisc": true, "exhaust": "short", "shock": "mono", "paint": "#1F4DB6"}
+      "fenceSource": "Claimed mileage, read Dec 2026: ARAI 49.31 km/L (older FZ-S Fi), 60 official for the Version 4.0 (Autocar India); Autocar India's road test got 47.5 in the city and 49.9 on the highway. Range = 60% of the lowest claim to 115% of the highest claim or road test (real-world use is usually 75-100% of the claim)."
     }
   ]
 }

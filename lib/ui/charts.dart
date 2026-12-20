@@ -451,10 +451,24 @@ class _TrendPainter extends CustomPainter {
 /// labelled with its figure; every figure is also in the list below the
 /// chart.
 class MonthColumns extends StatefulWidget {
-  const MonthColumns({super.key, required this.months});
+  const MonthColumns({
+    super.key,
+    required this.months,
+    this.onTap,
+    this.description = 'Fuel spend by month',
+    this.hint = 'Tap a month to read it.',
+  });
 
-  /// (label, rupees), oldest first. Empty months have 0.
+  /// (label, rupees), oldest first. Empty months have 0. Also weeks or
+  /// days when drilling down.
   final List<(String, double)> months;
+
+  /// Called with the column tapped (to drill down).
+  final ValueChanged<int>? onTap;
+
+  /// What the chart shows, and what a tap does, for screen readers.
+  final String description;
+  final String hint;
 
   @override
   State<MonthColumns> createState() => _MonthColumnsState();
@@ -481,15 +495,18 @@ class _MonthColumnsState extends State<MonthColumns> {
         final slot = (width - left) / months.length;
         return Semantics(
           label:
-              'Fuel spend by month, ${months.length} months. '
-              'Tap a month to read it.',
+              '${widget.description}, ${months.length} columns. '
+              '${widget.hint}',
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => setState(
-              () => _selected = ((d.localPosition.dx - left) / slot)
-                  .floor()
-                  .clamp(0, months.length - 1),
-            ),
+            onTapDown: (d) {
+              final index = ((d.localPosition.dx - left) / slot).floor().clamp(
+                0,
+                months.length - 1,
+              );
+              setState(() => _selected = index);
+              widget.onTap?.call(index);
+            },
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: Motion.enabled(context) ? 0 : 1, end: 1),
               duration: const Duration(milliseconds: 700),

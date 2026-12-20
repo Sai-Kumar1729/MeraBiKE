@@ -34,7 +34,7 @@ void main() {
     // Home shows one line at a time: the milestones the result earned come
     // first.
     expect(find.text('How does your bike compare?'), findsNothing);
-    await h.tap(tester, find.text('Nice'));
+    await h.celebrateMilestones(tester);
     expect(find.text('How does your bike compare?'), findsOneWidget);
     expectPlainWords(tester, screen: 'Home, sharing offer');
 
@@ -50,7 +50,7 @@ void main() {
     await h.launchWithOwnerData(tester, today: today);
     await h.acceptUnusual(tester);
     await h.tap(tester, find.text('Home'));
-    await h.tap(tester, find.text('Nice'));
+    await h.celebrateMilestones(tester);
     await h.tap(tester, find.text('How does your bike compare?'));
 
     expect(find.text('Sharing and privacy'), findsOneWidget);

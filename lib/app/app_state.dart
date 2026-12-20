@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
+import 'version.dart';
+
 import '../data/android_bridge.dart';
 import '../data/community.dart';
 import '../data/phone_notifier.dart';
@@ -61,8 +63,13 @@ class AppState extends ChangeNotifier {
     this.notifier = const NoNotifier(),
     this.community = const NoCommunity(),
     this.usage = const NoUsageStats(),
+    CityPrices? prices,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : prices = prices ?? CityPrices.none,
+       _clock = clock ?? DateTime.now;
+
+  /// Petrol prices by city (assets/fuel_prices.json).
+  final CityPrices prices;
 
   final MileageRepository _repo;
 
@@ -94,7 +101,7 @@ class AppState extends ChangeNotifier {
   Bike? _bike;
   List<LogEntry> get log => _data.log;
   DateTime get today => _clock();
-  int get refuelCount => log.whereType<RefuelEntry>().length;
+  int get refuelCount => log.fills.length;
 
   /// Null until a bike is set up.
   LogAnalysis? get analysis => _analysis;
@@ -112,6 +119,29 @@ class AppState extends ChangeNotifier {
 
   double? get lastPricePerLitre =>
       double.tryParse(_setting(SettingKeys.lastPricePerLitre) ?? '');
+
+  /// The rider's city, if they gave one (v4.1.4).
+  String? get city => _nonEmpty(_setting(SettingKeys.city));
+
+  /// Today's listed price in the rider's city, if it's on the list.
+  CityPrice? get cityPrice => prices.of(city);
+
+  /// The price a new refuel starts with: the rider's last, else their
+  /// city's (owner, v4.1.4: "a default petrol rate as per user city").
+  double? get startingPrice => lastPricePerLitre ?? cityPrice?.petrol;
+
+  /// The rider's own price, typed on Home (it replaces the city's).
+  Future<void> savePrice(double pricePerLitre) async {
+    await _put(SettingKeys.lastPricePerLitre, '$pricePerLitre');
+    await _changed();
+  }
+
+  /// Name and city, from setup (v4.1.4) or Settings.
+  Future<void> saveProfile({String? name, String? city}) async {
+    await _put(SettingKeys.riderName, _nonEmpty(name?.trim()));
+    await _put(SettingKeys.city, _nonEmpty(city?.trim()));
+    await _changed();
+  }
 
   /// The fuel grade used last, so the next refuel starts with it.
   FuelGrade get lastFuelGrade =>
@@ -249,27 +279,30 @@ class AppState extends ChangeNotifier {
   DateTime? get bikeOwnedSince =>
       DateTime.tryParse(_setting(SettingKeys.bikeOwnedSince) ?? '');
 
-  /// How the app draws the bike: its model's look, or a plain commuter for
-  /// a bike that isn't listed.
-  BikeLook get bikeLook => bikeModel?.look ?? BikeLook.plain;
+  /// Which of the two pictures shows the bike (v4.1.5): a listed model's
+  /// engine size from the catalog; for an unlisted bike, the rider's answer
+  /// at setup (below 150 cc unless they said otherwise).
+  EngineSize get engineSize =>
+      bikeModel?.engineSize ??
+      (_setting(SettingKeys.bikeEngine) == EngineSize.from150.name
+          ? EngineSize.from150
+          : EngineSize.below150);
 
-  /// The colour the rider gave their bike (ARGB), or null for its model's
-  /// usual one.
-  int? get bikePaint => BikeLook.parsePaint(_setting(SettingKeys.bikePaint));
-
-  /// The colour the bike is drawn in.
-  int get bikeColour => bikePaint ?? bikeLook.paint;
+  /// An unlisted bike's engine size; null for a listed one (the catalog
+  /// knows it).
+  Future<void> saveEngineSize(EngineSize? size) async {
+    await _put(SettingKeys.bikeEngine, size?.name);
+    await _changed();
+  }
 
   /// The bike's name for headings: its nickname, else its model.
   String get bikeName => bikeNickname ?? bike?.model ?? 'My bike';
 
-  /// Saves Garage's bike details; a null [paint] means the model's usual
-  /// colour.
+  /// Saves Garage's bike details.
   Future<void> saveBikeDetails({
     String? nickname,
     String? registration,
     DateTime? ownedSince,
-    int? paint,
   }) async {
     await _put(SettingKeys.bikeNickname, _nonEmpty(nickname?.trim()));
     await _put(
@@ -277,10 +310,6 @@ class AppState extends ChangeNotifier {
       _nonEmpty(registration?.trim().toUpperCase()),
     );
     await _put(SettingKeys.bikeOwnedSince, _isoDay(ownedSince));
-    await _put(
-      SettingKeys.bikePaint,
-      paint == null ? null : BikeLook.paintHex(paint),
-    );
     await _changed();
   }
 
@@ -362,6 +391,7 @@ class AppState extends ChangeNotifier {
   /// attempt failed offline), and usage stats stop.
   Future<void> deleteSharedData() async {
     await _withdrawShared();
+    if (sharesLogs) await saveLogsSharing(false);
     await _saveSharing(
       results: false,
       usageStats: false,
@@ -416,6 +446,100 @@ class AppState extends ChangeNotifier {
         .whenComplete(notifyListeners);
   }
 
+  // Collected logs (v4.1.4): asked once at setup; off until yes. Kept on the
+  // phone until a build with the cloud can send them.
+
+  bool get sharesLogs => _setting(SettingKeys.shareLogs) == 'yes';
+
+  /// The rider answered the setup question (either way).
+  bool get logsAsked => _setting(SettingKeys.shareLogs) != null;
+  String? _lastLogs;
+  Future<void>? _pendingLogs;
+
+  /// "Allow" (or Settings): the rider's logs and how they use the app, to
+  /// improve it. "Not now" or turning it off deletes what was sent.
+  Future<void> saveLogsSharing(bool allow) async {
+    final was = sharesLogs;
+    await _put(SettingKeys.shareLogs, allow ? 'yes' : 'no');
+    await _put(SettingKeys.shareUsage, allow ? 'yes' : 'no');
+    await usage.setEnabled(allow);
+    if (!allow) await usage.reset();
+    if (was && !allow) {
+      try {
+        await community.withdrawLogs();
+      } on CommunityException catch (e) {
+        _sharingError = e.message;
+      }
+    }
+    _lastLogs = null;
+    await _changed();
+  }
+
+  /// Completes when the latest log upload has finished (tests wait on it).
+  Future<void> logsShared() => _pendingLogs ?? Future.value();
+
+  /// What is collected: who (the name they gave), where (their city), the
+  /// bike, every refuel and reading, and the mileage. Never the phone
+  /// number, the number plate or a location.
+  Map<String, Object?>? get logsRecord {
+    final bike = this.bike;
+    if (bike == null) return null;
+    final current = analysis?.current;
+    const kept = {
+      SettingKeys.checkpointLevel,
+      SettingKeys.careIntervals,
+      SettingKeys.city,
+      SettingKeys.bikeEngine,
+    };
+    return {
+      'name': riderName,
+      'city': city,
+      'model': bike.model,
+      'listed': bikeModel != null,
+      'appVersion': appVersion,
+      'refuels': refuelCount,
+      'kmpl': current?.kmpl,
+      'low': current?.band.low,
+      'high': current?.band.high,
+      'log': encodeBackup(
+        Backup(
+          bike: bike,
+          log: log,
+          decisions: _data.decisions,
+          settings: {
+            for (final MapEntry(:key, :value) in _data.settings.entries)
+              if (kept.contains(key)) key: value,
+          },
+          care: careRecords,
+        ),
+        exportedAt: DateTime(today.year, today.month, today.day),
+        compact: true,
+      ),
+    };
+  }
+
+  Future<void> _shareLogs() {
+    if (!sharingAvailable || !sharesLogs) return Future.value();
+    final record = logsRecord;
+    if (record == null) return Future.value();
+    final key = jsonEncode(record);
+    if (key == _lastLogs) return Future.value();
+    _lastLogs = key;
+    return _pendingLogs = community.shareLogs(record).catchError((Object e) {
+      _lastLogs = null; // try again on the next change
+      return null;
+    });
+  }
+
+  /// Feedback from Settings → Send feedback. Throws [CommunityException]
+  /// with a message to show when it can't be sent.
+  Future<void> sendFeedback(String text) => community.sendFeedback({
+    'text': text.trim(),
+    'name': riderName,
+    'model': bike?.model,
+    'appVersion': appVersion,
+  });
+
   /// The bike models in order of what their riders measure.
   Future<ModelRanking> loadRankings() async {
     final ranking = rankModels(
@@ -440,6 +564,7 @@ class AppState extends ChangeNotifier {
     if (!sharingAvailable) return;
     await usage.setEnabled(sharesUsage);
     unawaited(_shareResults());
+    unawaited(_shareLogs());
     unawaited(loadRankings().then((_) {}, onError: (Object _) {}));
   }
 
@@ -457,6 +582,15 @@ class AppState extends ChangeNotifier {
   /// who already have refuels (an update, or data restored from their
   /// account) aren't shown it unasked.
   bool get shouldOfferTour => onboardingDone && !tourSeen && refuelCount == 0;
+
+  /// The pointers at Home's buttons (v4.1.4) were shown or skipped.
+  bool get pointersSeen => _setting(SettingKeys.pointersSeen) != null;
+
+  Future<void> markPointersSeen() async {
+    if (pointersSeen) return;
+    await _put(SettingKeys.pointersSeen, 'yes');
+    await load();
+  }
 
   /// Finished or skipped: not offered again (Settings can replay it).
   Future<void> markTourSeen() async {
@@ -531,7 +665,7 @@ class AppState extends ChangeNotifier {
     return planNotices(
       reminders: reminders,
       care: careStatusList,
-      hasRefuelsThisMonth: log.whereType<RefuelEntry>().any(
+      hasRefuelsThisMonth: log.fills.any(
         (e) => e.date.year == now.year && e.date.month == now.month,
       ),
       now: now,
@@ -629,13 +763,13 @@ class AppState extends ChangeNotifier {
   }
 
   double get spendThisMonth => [
-    for (final r in log.whereType<RefuelEntry>())
+    for (final r in log.fills)
       if (r.date.year == today.year && r.date.month == today.month) r.amount,
   ].fold(0.0, (a, b) => a + b);
 
   double? get averagePrice => averagePricePaid(log, today);
 
-  RefuelEntry? get lastRefuel => log.whereType<RefuelEntry>().lastOrNull;
+  RefuelEntry? get lastRefuel => log.fills.lastOrNull;
 
   /// Amounts for the quick-pick chips on Log refuel.
   List<int> get quickPickAmounts => quickAmounts(log);
@@ -852,6 +986,8 @@ class AppState extends ChangeNotifier {
     SettingKeys.shareUsage,
     SettingKeys.riderName,
     SettingKeys.sharingAsked,
+    SettingKeys.shareLogs,
+    SettingKeys.pointersSeen,
   };
 
   /// Same data, ignoring when each copy was made, the order of keys, the
@@ -990,9 +1126,11 @@ class AppState extends ChangeNotifier {
     await load();
     unawaited(_upload());
     unawaited(_shareResults());
+    unawaited(_shareLogs());
   }
 
   Future<void> _rememberFill(RefuelEntry entry) async {
+    if (entry.isReading) return; // A reading holds no price or fuel type.
     await _repo.setSetting(
       SettingKeys.lastPricePerLitre,
       '${entry.pricePerLitre}',

@@ -139,8 +139,9 @@ List<Widget> _tourPages(AnchorLevel level, int gaugeBars) {
       art: _ReadingsArt(level: level, gaugeBars: gaugeBars),
       title: 'The gauge and the odometer',
       body:
-          'Before filling, tap the bars your gauge shows (bike upright). '
-          "Add the odometer whenever you can: that's all MeraBiKE needs.",
+          'Before filling, tap the bars your gauge shows (bike upright), '
+          'and add the odometer. Your mileage needs both: at one refuel, '
+          'and again at a later one.',
     ),
     _TourPage(
       art: const _MeasureArt(),
@@ -324,7 +325,7 @@ class _ReadingsArt extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       const Text(
-        'Odometer: whenever you can',
+        'Odometer: now and at a later refuel',
         style: TextStyle(color: Palette.clusterMuted, fontSize: 13),
       ),
     ],

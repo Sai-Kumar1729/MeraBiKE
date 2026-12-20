@@ -249,6 +249,20 @@ final class RefuelEntry extends LogEntry {
 
   /// Litres added: the pump's figure, else amount ÷ price per litre.
   double get litres => pumpLitres ?? amount / pricePerLitre;
+
+  /// A reading without a fill (v4.1.4, "Update odometer"): ₹0, the
+  /// odometer, and maybe the gauge. With both readings it is an anchor that
+  /// adds no fuel: the measuring rule is unchanged, since fuel burned =
+  /// litres added (0 here) + start level − end level. Not a refuel for
+  /// counts, spend or prices.
+  bool get isReading => amount == 0 && pumpLitres == null;
+}
+
+/// The fills in a log: refuels that put petrol in, without the plain
+/// readings ([RefuelEntry.isReading]).
+extension Fills on Iterable<LogEntry> {
+  Iterable<RefuelEntry> get fills =>
+      whereType<RefuelEntry>().where((r) => !r.isReading);
 }
 
 /// The kind of petrol in a refuel. Recording it lets the owner compare

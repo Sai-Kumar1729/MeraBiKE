@@ -8,6 +8,12 @@ rules_version = '2';
 //   (signed in, even anonymously) can read, so the rankings can be worked
 //   out. Riders agree to this, and to their name being announced, in the
 //   app before anything is shared.
+// - riderLogs/{uid} (v4.1.4): a rider's logs (name, city, bike, refuels,
+//   readings, mileage), collected to improve the app, only after they tap
+//   "Allow". Only that rider can write or delete it; nobody reads it from
+//   the app (the owner reads it in the Firebase console).
+// - feedback/{id} (v4.1.4): a rider's feedback. Anyone signed in (even
+//   anonymously) can send it; nobody reads it from the app.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid} {
@@ -20,6 +26,30 @@ service cloud.firestore {
       allow create, update: if request.auth != null
         && request.auth.uid == uid
         && validRecord(request.resource.data);
+    }
+
+    match /riderLogs/{uid} {
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'city', 'model',
+            'listed', 'appVersion', 'refuels', 'kmpl', 'low', 'high', 'log',
+            'updatedAt'])
+        && request.resource.data.model is string
+        && request.resource.data.log is string
+        && request.resource.data.log.size() < 900000
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /feedback/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['text', 'name', 'model',
+            'appVersion', 'uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time;
     }
 
     function validRecord(d) {

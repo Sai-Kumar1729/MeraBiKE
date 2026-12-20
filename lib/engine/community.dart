@@ -131,7 +131,7 @@ CommunityRecord? communityRecord({
     low: band.low,
     high: band.high,
     litres: current.litres,
-    refuels: log.whereType<RefuelEntry>().length,
+    refuels: log.fills.length,
     results: [for (final chain in latest) _shared(chain)],
   );
 }

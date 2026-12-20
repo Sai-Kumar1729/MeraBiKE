@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/app_state.dart';
 import '../engine/engine.dart';
+import 'charts.dart';
 import 'components.dart';
+import 'feed_strip.dart';
 import 'format.dart';
 import 'missed_refuel_screen.dart';
 import 'refuel_form_screen.dart';
@@ -57,8 +59,13 @@ List<_Block> _blocks(List<LogEntry> log, LogAnalysis analysis) {
   return blocks;
 }
 
+/// History (owner, v4.1.4): the actions on top, a little show with the
+/// latest fill, the log in its own scrolling box (so it can't swallow the
+/// page), and the recent refuels as a chart.
 class HistoryScreen extends StatelessWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({super.key, required this.onLogRefuel});
+
+  final VoidCallback onLogRefuel;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +73,8 @@ class HistoryScreen extends StatelessWidget {
     final analysis = state.analysis!;
     final blocks = _blocks(state.log, analysis).reversed.toList();
     final theme = Theme.of(context);
+    final muted = Brand.of(context).muted;
+    final recent = state.log.fills.toList().reversed.take(8).toList().reversed;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         Space.screen,
@@ -75,13 +84,42 @@ class HistoryScreen extends StatelessWidget {
       ),
       children: [
         Text('History', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: Space.md),
+        Row(
+          children: [
+            Expanded(
+              child: BrandButton(
+                label: 'Log refuel',
+                icon: Icons.local_gas_station_rounded,
+                onPressed: onLogRefuel,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ServiceFormScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.build_outlined),
+                label: const Text('Log a service'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.md),
+        FeedStrip(latest: state.lastRefuel),
+        SectionHeader('Your log'),
         Text(
           'Newest first, grouped by measurement. Tap a refuel to fix it.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: Brand.of(context).muted,
-          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
         ),
-        const SizedBox(height: Space.lg),
+        const SizedBox(height: 8),
         if (blocks.isEmpty)
           const SurfaceCard(
             child: EmptyState(
@@ -91,32 +129,60 @@ class HistoryScreen extends StatelessWidget {
                   'Every refuel you log appears here, grouped into '
                   'measurements. Tap one to change or delete it.',
             ),
-          ),
-        for (final (i, block) in blocks.indexed)
-          Entrance(
-            delay: Duration(milliseconds: 40 * i.clamp(0, 6)),
-            child: switch (block) {
-              _MeasurementBlock(:final chain) => _MeasurementCard(chain: chain),
-              _LooseBlock(:final refuels) => _LooseCard(refuels: refuels),
-              _ServiceBlock(:final service) => _ServiceTile(service: service),
-            },
-          ),
-        if (analysis.issues.isNotEmpty) _ChecksCard(issues: analysis.issues),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Align(
-            child: TextButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => const ServiceFormScreen(),
+          )
+        else
+          // The log scrolls inside its own box.
+          Container(
+            constraints: const BoxConstraints(maxHeight: 460),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(Radii.card),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Scrollbar(
+              child: SingleChildScrollView(
+                key: const Key('history-log'),
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, block) in blocks.indexed)
+                      Entrance(
+                        delay: Duration(milliseconds: 40 * i.clamp(0, 6)),
+                        child: switch (block) {
+                          _MeasurementBlock(:final chain) => _MeasurementCard(
+                            chain: chain,
+                          ),
+                          _LooseBlock(:final refuels) => _LooseCard(
+                            refuels: refuels,
+                          ),
+                          _ServiceBlock(:final service) => _ServiceTile(
+                            service: service,
+                          ),
+                        },
+                      ),
+                  ],
                 ),
               ),
-              icon: const Icon(Icons.build_outlined),
-              label: const Text('Log a service'),
             ),
           ),
-        ),
+        if (analysis.issues.isNotEmpty) ...[
+          const SizedBox(height: Space.md),
+          _ChecksCard(issues: analysis.issues),
+        ],
+        if (recent.length >= 2) ...[
+          SectionHeader('Your recent refuels'),
+          SurfaceCard(
+            child: MonthColumns(
+              months: [
+                for (final r in recent)
+                  ('${r.date.day}/${r.date.month}', r.amount),
+              ],
+              description: 'Your last ${recent.length} refuels',
+              hint: 'Tap one to read it.',
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -376,12 +442,20 @@ class _RefuelTile extends StatelessWidget {
     dense: true,
     contentPadding: const EdgeInsets.only(right: 12),
     leading: Icon(
-      refuel.isAnchor ? Icons.flag_rounded : Icons.local_gas_station_outlined,
+      refuel.isReading
+          ? Icons.speed_rounded
+          : refuel.isAnchor
+          ? Icons.flag_rounded
+          : Icons.local_gas_station_outlined,
       color: refuel.isAnchor
           ? Brand.of(context).accent
           : Brand.of(context).muted,
     ),
-    title: Text('${rupees(refuel.amount)} · ${litres(refuel.litres)}'),
+    title: Text(
+      refuel.isReading
+          ? 'Odometer reading'
+          : '${rupees(refuel.amount)} · ${litres(refuel.litres)}',
+    ),
     subtitle: Text(
       [
         date(context, refuel.date),

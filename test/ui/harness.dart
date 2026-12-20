@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,7 @@ import 'package:mera_bike/app/app_state.dart';
 import 'package:mera_bike/data/cloud_account.dart';
 import 'package:mera_bike/data/database.dart';
 import 'package:mera_bike/data/repository.dart';
+import 'package:mera_bike/engine/engine.dart' show parseCityPrices;
 import 'package:mera_bike/ui/app.dart';
 
 import '../support/fake_bridge.dart';
@@ -17,9 +20,13 @@ import '../support/fixtures.dart';
 class AppHarness {
   /// [sharing]: a build with a cloud, where riders can share their mileage
   /// and usage stats (off until they say yes).
-  AppHarness({bool sharing = false})
+  /// [pointers]: show the pointers at Home's buttons (v4.1.4); other tests
+  /// start with them already seen.
+  AppHarness({bool sharing = false, this.pointers = false})
     : community = FakeCommunity(isAvailable: sharing),
       usage = FakeUsageStats(isAvailable: sharing);
+
+  final bool pointers;
 
   late AppDatabase db;
   late AppState state;
@@ -58,6 +65,7 @@ class AppHarness {
       final repo = MileageRepository(db);
       final catalog = loadCatalog();
       if (ownerData) await loadOwnerData(repo, catalog);
+      if (!pointers) await repo.setSetting(SettingKeys.pointersSeen, 'yes');
       state = AppState(
         repo,
         catalog,
@@ -66,6 +74,9 @@ class AppHarness {
         notifier: notifier,
         community: community,
         usage: usage,
+        prices: parseCityPrices(
+          File('assets/fuel_prices.json').readAsStringSync(),
+        ),
         clock: today == null ? null : () => today,
       );
       await state.load();
@@ -73,7 +84,7 @@ class AppHarness {
       await state.startSharing();
     });
     addTearDown(() => tester.runAsync(db.close));
-    await tester.pumpWidget(MeraBikeApp(state: state));
+    await tester.pumpWidget(MeraBikeApp(state: state, loading: false));
     await settle(tester);
   }
 
@@ -104,10 +115,28 @@ class AppHarness {
   Future<void> setUpGlamour(WidgetTester tester) async {
     await tap(tester, find.text('Get started'));
     if (state.cloudAvailable) await tap(tester, find.text('Skip for now'));
+    await aboutYou(tester);
     await pickBike(tester, 'Hero Glamour');
     await tap(tester, find.text('Start measuring'));
     // A new rider gets the tour once.
     await tap(tester, find.text('Skip'));
+  }
+
+  /// Celebrates each new milestone on Home: the blast, then "Nice".
+  Future<void> celebrateMilestones(WidgetTester tester) async {
+    while (find.text('Celebrate').evaluate().isNotEmpty) {
+      await tap(tester, find.text('Celebrate'));
+      await tap(tester, find.text('Nice'));
+    }
+  }
+
+  /// "About you" (a name) and the logs question ("Not now"), at setup.
+  Future<void> aboutYou(WidgetTester tester, {bool allowLogs = false}) async {
+    await enter(tester, 'Your name', 'Ravi');
+    await tap(tester, find.text('Next'));
+    if (state.sharingAvailable) {
+      await tap(tester, find.text(allowLogs ? 'Allow' : 'Not now'));
+    }
   }
 
   /// Picks [model] in the bike picker: searched for, then tapped.
@@ -139,6 +168,10 @@ class AppHarness {
     if (odometer != null) await enter(tester, 'Odometer', '$odometer');
     if (price != null) await enter(tester, 'Petrol price', '$price');
     await tap(tester, find.text('Save refuel'));
+    // A refuel that can't start a measurement asks first.
+    if (find.text('Save without').evaluate().isNotEmpty) {
+      await tap(tester, find.text('Save without'));
+    }
   }
 
   /// "My bike may need attention" on the owner's unusual first measurement.
